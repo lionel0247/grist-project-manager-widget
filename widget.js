@@ -1292,6 +1292,30 @@ function toEpoch(dateStr) {
   return Math.floor(d.getTime() / 1000);
 }
 
+// Safely parse an integer from a value, returning 0 if invalid
+// Handles both string and number inputs, converting floats like 1.0 to integers
+function parseIntSafe(value) {
+  if (value === null || value === undefined || value === '') return 0;
+  
+  // If already an integer, return as is
+  if (Number.isInteger(value)) return value;
+  
+  // If it's a float that's a whole number (e.g., 1.0, 2.0), convert to integer
+  if (typeof value === 'number' && !isNaN(value)) {
+    return Math.floor(value);
+  }
+  
+  // If it's a string, try to parse it
+  if (typeof value === 'string') {
+    var num = Number(value);
+    if (!isNaN(num)) {
+      return Math.floor(num);
+    }
+  }
+  
+  return 0;
+}
+
 function fromEpoch(ts) {
   if (!ts) return '';
   var d = new Date(ts * 1000);
@@ -2569,7 +2593,7 @@ async function loadAllData() {
       var archivedCol = getColumnName('tasks', 'archived');
       var durationCol = getColumnName('tasks', 'duration');
       for (var i = 0; i < taskData.id.length; i++) {
-        var task = { id: taskData.id[i] };
+        var task = { id: parseIntSafe(taskData.id[i]) || taskData.id[i] };
 
         task.Title = taskData[titleCol] ? taskData[titleCol][i] : '';
         task.Description = taskData[descCol] ? taskData[descCol][i] : '';
@@ -2722,8 +2746,8 @@ async function loadAllData() {
     if (subtaskData && subtaskData.id) {
       for (var i = 0; i < subtaskData.id.length; i++) {
         subtasks.push({
-          id: subtaskData.id[i],
-          Parent_Task_Id: subtaskData.Parent_Task_Id ? subtaskData.Parent_Task_Id[i] : null,
+          id: parseIntSafe(subtaskData.id[i]) || subtaskData.id[i],
+          Parent_Task_Id: subtaskData.Parent_Task_Id ? parseIntSafe(subtaskData.Parent_Task_Id[i]) || subtaskData.Parent_Task_Id[i] : null,
           Title: subtaskData.Title ? subtaskData.Title[i] : '',
           Description: subtaskData.Description ? subtaskData.Description[i] : '',
           Status: subtaskData.Status ? subtaskData.Status[i] : 'todo',
@@ -2751,9 +2775,9 @@ async function loadAllData() {
     if (depData && depData.id) {
       for (var i = 0; i < depData.id.length; i++) {
         dependencies.push({
-          id: depData.id[i],
-          Task_Id: depData.Task_Id ? depData.Task_Id[i] : null,
-          Depends_On_Task_Id: depData.Depends_On_Task_Id ? depData.Depends_On_Task_Id[i] : null,
+          id: parseIntSafe(depData.id[i]) || depData.id[i],
+          Task_Id: depData.Task_Id ? parseIntSafe(depData.Task_Id[i]) || depData.Task_Id[i] : null,
+          Depends_On_Task_Id: depData.Depends_On_Task_Id ? parseIntSafe(depData.Depends_On_Task_Id[i]) || depData.Depends_On_Task_Id[i] : null,
           Created_At: depData.Created_At ? depData.Created_At[i] : null
         });
       }
@@ -2911,7 +2935,7 @@ async function loadAllData() {
       
       for (var i = 0; i < projData.id.length; i++) {
         projects.push({
-          id: projData.id[i],
+          id: parseIntSafe(projData.id[i]) || projData.id[i],
           Name: projData[nameCol] ? projData[nameCol][i] : '',
           Description: projData[descCol] ? projData[descCol][i] : '',
           Color: projData[colorCol] ? projData[colorCol][i] : '#6366f1',
@@ -8920,7 +8944,7 @@ function openSubtaskDepModal(subtaskId, taskId) {
 
 async function updateSubtaskDep(subtaskId, taskId) {
   var select = document.getElementById('subtask-blocker-select');
-  var blockerId = select.value ? parseInt(select.value) : null;
+  var blockerId = select.value ? parseIntSafe(select.value) : null;
   
   try {
     await grist.docApi.applyUserActions([
@@ -8991,7 +9015,7 @@ async function persistTaskFormFields(taskId) {
   if (!title) { showToast(t('fieldTitle') + ' ' + t('required'), 'error'); return; }
   var el;
   var projectEl = document.getElementById('task-project');
-  var projectId = projectEl && projectEl.value ? parseInt(projectEl.value) : 0;
+  var projectId = projectEl && projectEl.value ? parseIntSafe(projectEl.value) : 0;
   if (!projectId) { showToast(t('project') + ' ' + t('required'), 'error'); return; }
   var record = {};
   setField(record, 'tasks', 'title', title);
@@ -9008,7 +9032,7 @@ async function persistTaskFormFields(taskId) {
   if ((el = document.getElementById('task-start'))) setField(record, 'tasks', 'startDate', toEpoch(el.value));
   if ((el = document.getElementById('task-due'))) setField(record, 'tasks', 'dueDate', toEpoch(el.value));
   if ((el = document.getElementById('task-category'))) setField(record, 'tasks', 'category', el.value.trim());
-  if ((el = document.getElementById('task-project'))) setField(record, 'tasks', 'projectId', el.value ? parseInt(el.value) : 0);
+  if ((el = document.getElementById('task-project'))) setField(record, 'tasks', 'projectId', el.value ? parseIntSafe(el.value) : 0);
   if ((el = document.getElementById('task-recurrence'))) setField(record, 'tasks', 'recurrence', el.value);
   if ((el = document.getElementById('task-tag'))) setField(record, 'tasks', 'tag', el.value.trim());
   if ((el = document.getElementById('task-extension-date'))) record.Extension_Date = toEpoch(el.value);
@@ -9302,7 +9326,7 @@ async function generateSubtaskOccurrences(subtaskId, parentTaskId) {
 
 async function addDependency(taskId) {
   var select = document.getElementById('dep-select');
-  var dependsOnId = parseInt(select.value);
+  var dependsOnId = parseIntSafe(select.value);
   if (!dependsOnId) return;
   var savedAssignees = editAssignees.slice();
   var savedAccountable = editAccountable.slice();
@@ -10042,7 +10066,7 @@ async function createTask() {
   if (!title) { showToast(t('fieldTitle') + ' ' + t('required'), 'error'); return; }
 
   var projectEl = document.getElementById('task-project');
-  var projectId = projectEl && projectEl.value ? parseInt(projectEl.value) : 0;
+  var projectId = projectEl && projectEl.value ? parseIntSafe(projectEl.value) : 0;
   if (!projectId) { showToast(t('project') + ' ' + t('required'), 'error'); return; }
 
   var record = {};
@@ -10085,6 +10109,10 @@ async function createTask() {
       ['AddRecord', TASKS_TABLE, null, record]
     ]);
     var newTaskId = (createResult && createResult.retValues && createResult.retValues[0]) || null;
+    // Ensure taskId is an integer
+    if (newTaskId != null) {
+      newTaskId = parseIntSafe(newTaskId);
+    }
     showToast(t('taskCreated'), 'success');
     logActivity('task_created', newTaskId, title, '');
     if (newTaskId) {
@@ -10204,7 +10232,7 @@ async function updateTask(taskId) {
   var newRecurrence = recurrenceEl ? recurrenceEl.value : (task ? task.Recurrence : 'none');
 
   var projectEl = document.getElementById('task-project');
-  var projectId = projectEl && projectEl.value ? parseInt(projectEl.value) : 0;
+  var projectId = projectEl && projectEl.value ? parseIntSafe(projectEl.value) : 0;
   if (!projectId) { showToast(t('project') + ' ' + t('required'), 'error'); return; }
 
   var record = {};
@@ -11606,7 +11634,7 @@ async function logActivity(action, taskId, taskTitle, details) {
       Timestamp: Math.floor(Date.now() / 1000),
       User_Email: currentUserEmail || 'unknown',
       Action: action,
-      Task_Id: taskId || 0,
+      Task_Id: parseIntSafe(taskId) || 0,
       Task_Title: taskTitle || '',
       Details: details || ''
     };
@@ -13400,7 +13428,7 @@ async function notifyConcernedUsers(taskId, emails, eventType, title) {
     : (currentLang === 'fr' ? 'Tâche modifiée : ' : 'Task updated: ') + title;
   var now = Math.floor(Date.now() / 1000);
   var actions = recipients.map(function(email) {
-    return ['AddRecord', NOTIFICATIONS_TABLE, null, { Task_Id: taskId, User_Email: email, Type: eventType, Message: msg, Is_Read: false, Created_At: now, Rule_Id: 'builtin' }];
+    return ['AddRecord', NOTIFICATIONS_TABLE, null, { Task_Id: parseIntSafe(taskId), User_Email: email, Type: eventType, Message: msg, Is_Read: false, Created_At: now, Rule_Id: 'builtin' }];
   });
   try { await grist.docApi.applyUserActions(actions); } catch (e) { console.error('[GristPM] notifyConcernedUsers', e); }
 }
