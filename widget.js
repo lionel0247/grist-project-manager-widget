@@ -345,6 +345,7 @@ var i18n = {
     actNoActivity: 'Aucune activité récente',
     actLoadMore: 'Voir plus',
     edit: 'Modifier',
+    modalEditTask: 'Modifier la tâche',
     required: 'requis',
     tag: 'Tag',
     globalSearchPlaceholder: 'Rechercher...',
@@ -720,6 +721,7 @@ var i18n = {
     actNoActivity: 'No recent activity',
     actLoadMore: 'Load more',
     edit: 'Edit',
+    modalEditTask: 'Edit task',
     required: 'required',
     tag: 'Tag',
     globalSearchPlaceholder: 'Search...',
@@ -10500,10 +10502,14 @@ function pttSelectOptions(list, nameProp, selected) {
 }
 
 function pttStatusOptions(selected) {
-  var keys = ['todo', 'progress', 'done'];
-  return keys.map(function(k) {
-    return '<option value="' + k + '"' + (k === selected ? ' selected' : '') + '>' + sanitize(getStatusLabel(k)) + '</option>';
-  }).join('');
+  var _statuses = getKanbanStatuses();
+  var html = '';
+  for (var _si = 0; _si < _statuses.length; _si++) {
+    var _s = _statuses[_si];
+    var _sl = currentLang === 'fr' ? _s.label_fr : _s.label_en;
+    html += '<option value="' + _s.key + '"' + (_s.key === selected ? ' selected' : '') + '>' + _sl + '</option>';
+  }
+  return html;
 }
 
 function pttRecurrenceOptions(selected) {
@@ -10641,7 +10647,7 @@ function openPttTaskModal(idx) {
   
   var html = '<div class="modal-overlay" onclick="closeCurrentModalOnly()">';
   html += '<div class="modal" onclick="event.stopPropagation()">';
-  html += '<div class="modal-header"><h3>' + t(isNew ? 'newTask' : 'editTask') + '</h3><button class="modal-close" onclick="closeCurrentModalOnly()">&#10005;</button></div>';
+  html += '<div class="modal-header"><h3>' + t(isNew ? 'newTask' : 'modalEditTask') + '</h3><button class="modal-close" onclick="closeCurrentModalOnly()">&#10005;</button></div>';
   html += '<div class="modal-body">';
   html += '<div class="form-group"><label>' + t('fieldTitle') + ' *</label><input type="text" id="ptt-modal-title" value="' + sanitize(x.Title) + '" /></div>';
   html += '<div class="form-group"><label>' + t('fieldDescription') + '</label><textarea id="ptt-modal-desc" rows="3">' + sanitize(x.Description || '') + '</textarea></div>';
