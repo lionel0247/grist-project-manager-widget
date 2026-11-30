@@ -1005,6 +1005,8 @@ var TIME_ENTRIES_TABLE = 'PM_TimeEntries';
 var modalStack = [];
 // Sauvegarde de l'état du modal template (nom, description) quand on ouvre un modal de tâche
 var templateModalState = {};
+// Drag & drop pour les tâches des templates projets (inspiré du système WBS)
+var pttDrag = null;
 var CUSTOM_FIELDS_TABLE = 'PM_CustomFields';
 var CUSTOM_FIELD_VALUES_TABLE = 'PM_CustomFieldValues';
 var CATEGORIES_TABLE = 'PM_Categories';
@@ -10571,7 +10573,7 @@ function renderPttRows() {
     html += '<div class="task-list-compact">';
     for (var i = 0; i < pttDraft.length; i++) {
       var x = pttDraft[i];
-      html += '<div class="task-item-simple" onclick="openPttTaskModal(' + i + ')">';
+      html += '<div class="task-item-simple" draggable="true" ondragstart="pttTaskDragStart(event, ' + i + ')" ondragover="pttRowDragOver(event)" ondragleave="pttRowDragLeave(event)" ondrop="pttTaskRowDrop(event, ' + i + ')" onclick="openPttTaskModal(' + i + ')">';
       html += '<span class="task-title-simple">' + (x.Title ? sanitize(x.Title) : '<em style="color:#94a3b8;">' + t('newTask') + '</em>') + '</span>';
       html += '<button class="btn-icon" onclick="removePttRow(' + i + ')" title="' + t('delete') + '" style="margin-left:8px;" onclick="event.stopPropagation()">&#128465;&#65039;</button>';
       html += '</div>';
@@ -10579,6 +10581,51 @@ function renderPttRows() {
     html += '</div>';
   }
   container.innerHTML = html;
+}
+
+// ===== Drag & Drop pour les tâches des templates projets =====
+// (Inspiré du système WBS existant)
+
+function pttTaskDragStart(e, idx) {
+  pttDrag = { type: 'task', idx: idx };
+  e.dataTransfer.effectAllowed = 'move';
+  try { e.dataTransfer.setData('text/plain', String(idx)); } catch (err) {}
+}
+
+function pttRowDragOver(e) {
+  if (!pttDrag) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  var item = e.currentTarget;
+  var rect = item.getBoundingClientRect();
+  var before = e.clientY < rect.top + rect.height / 2;
+  item.classList.add('ptt-drop-target');
+  item.classList.toggle('ptt-drop-before', before);
+  item.classList.toggle('ptt-drop-after', !before);
+}
+
+function pttRowDragLeave(e) {
+  var item = e.currentTarget;
+  item.classList.remove('ptt-drop-target', 'ptt-drop-before', 'ptt-drop-after');
+}
+
+function pttTaskRowDrop(e, targetIdx) {
+  if (!pttDrag) return;
+  e.preventDefault();
+  e.stopPropagation();
+  var item = e.currentTarget;
+  var before = item.classList.contains('ptt-drop-before');
+  pttRowDragLeave(e);
+  
+  if (pttDrag.type === 'task' && pttDrag.idx !== targetIdx) {
+    var from = pttDrag.idx;
+    var to = before ? targetIdx : targetIdx + 1;
+    var draggedItem = pttDraft[from];
+    pttDraft.splice(from, 1);
+    pttDraft.splice(to, 0, draggedItem);
+    renderPttRows();
+  }
+  pttDrag = null;
 }
 
 function openPttTaskModal(idx) {
