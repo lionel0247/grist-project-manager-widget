@@ -181,6 +181,7 @@ var i18n = {
     manageProjects: 'Gérer les projets',
     project: 'Projet',
     projectName: 'Nom du projet',
+    templateName: 'Nom du template',
     projectLead: 'Responsable',
     projectManager: 'Chef de projet',
     projectDescription: 'Description',
@@ -551,6 +552,7 @@ var i18n = {
     manageProjects: 'Manage projects',
     project: 'Project',
     projectName: 'Project name',
+    templateName: 'Template name',
     projectLead: 'Lead',
     projectManager: 'Project manager',
     projectDescription: 'Description',
@@ -999,6 +1001,10 @@ var SUBTASKS_TABLE = 'PM_Subtasks';
 var DEPENDENCIES_TABLE = 'PM_Dependencies';
 var COMMENTS_TABLE = 'PM_Comments';
 var TIME_ENTRIES_TABLE = 'PM_TimeEntries';
+// Pile pour gérer les modaux imbriqués (ex: template -> tâche du template)
+var modalStack = [];
+// Sauvegarde de l'état du modal template (nom, description) quand on ouvre un modal de tâche
+var templateModalState = {};
 var CUSTOM_FIELDS_TABLE = 'PM_CustomFields';
 var CUSTOM_FIELD_VALUES_TABLE = 'PM_CustomFieldValues';
 var CATEGORIES_TABLE = 'PM_Categories';
@@ -9891,6 +9897,40 @@ function closeModalForce() {
   document.getElementById('modal-container').innerHTML = '';
 }
 
+// Fonctions pour gérer la pile de modaux imbriqués
+function pushModal() {
+  modalStack.push(document.getElementById('modal-container').innerHTML);
+}
+
+function popModal() {
+  if (modalStack.length > 0) {
+    document.getElementById('modal-container').innerHTML = modalStack.pop();
+    return true;
+  }
+  return false;
+}
+
+function closeCurrentModalOnly() {
+  if (popModal()) {
+    // Un modal parent existe, restaurer son état
+    restoreTemplateModalState();
+  } else {
+    document.getElementById('modal-container').innerHTML = '';
+  }
+}
+
+function restoreTemplateModalState() {
+  var nameEl = document.getElementById('ptpl-name');
+  var descEl = document.getElementById('ptpl-desc');
+  if (nameEl && templateModalState.name !== undefined) {
+    nameEl.value = templateModalState.name;
+  }
+  if (descEl && templateModalState.desc !== undefined) {
+    descEl.value = templateModalState.desc;
+  }
+  templateModalState = {};
+}
+
 // =============================================================================
 // CRUD OPERATIONS
 // =============================================================================
@@ -10423,20 +10463,14 @@ function openProjectTemplateDetail(tplId) {
   if (tplTasks.length === 0) {
     html += '<div style="text-align:center;padding:16px;color:#94a3b8;font-size:13px;">' + t('noTemplateTasks') + '</div>';
   } else {
-    html += '<table class="data-table"><thead><tr>';
-    html += '<th>' + t('fieldTitle') + '</th><th>' + t('fieldStatus') + '</th><th>' + t('fieldPriority') + '</th><th>' + t('fieldGroup') + '</th><th>' + t('fieldEstimatedTime') + '</th>';
-    html += '</tr></thead><tbody>';
+    html += '<div class="task-list-compact">';
     for (var i = 0; i < tplTasks.length; i++) {
       var tt = tplTasks[i];
-      html += '<tr>';
-      html += '<td>' + sanitize(tt.Title) + (tt.Description ? '<div style="font-size:11px;color:#94a3b8;">' + sanitize(tt.Description) + '</div>' : '') + '</td>';
-      html += '<td>' + sanitize(getStatusLabel(tt.Status)) + '</td>';
-      html += '<td>' + sanitize(priorityLabel(tt.Priority)) + '</td>';
-      html += '<td>' + (tt.Group_Name ? '<span class="assignee-chip">&#128101; ' + sanitize(tt.Group_Name) + '</span>' : '--') + '</td>';
-      html += '<td>' + (tt.Estimated_Hours || '') + '</td>';
-      html += '</tr>';
+      html += '<div class="task-item-simple">';
+      html += '<span class="task-title-simple">' + sanitize(tt.Title) + '</span>';
+      html += '</div>';
     }
-    html += '</tbody></table>';
+    html += '</div>';
   }
   html += '</div>';
   html += '<div class="modal-footer">';
@@ -10511,11 +10545,12 @@ function openNewProjectTemplateModal(tplId) {
   html += '<div class="modal modal-cf" onclick="event.stopPropagation()">';
   html += '<div class="modal-header"><h3>' + t(editing ? 'modalEditProjectTemplate' : 'modalNewProjectTemplate') + '</h3><button class="modal-close" onclick="closeModalForce()">&#10005;</button></div>';
   html += '<div class="modal-body">';
-  html += '<div class="form-group"><label>' + t('projectName') + ' *</label><input type="text" id="ptpl-name" value="' + (editing ? sanitize(tpl.Name) : '') + '" /></div>';
+  html += '<div class="form-group"><label>' + t('templateName') + ' *</label><input type="text" id="ptpl-name" value="' + (editing ? sanitize(tpl.Name) : '') + '" /></div>';
   html += '<div class="form-group"><label>' + t('fieldDescription') + '</label><textarea id="ptpl-desc">' + (editing ? sanitize(tpl.Description || '') : '') + '</textarea></div>';
   html += '<h4 style="margin:12px 0 8px;">' + t('projectTemplateTasks') + '</h4>';
   html += '<div id="ptt-rows"></div>';
-  html += '<button class="btn btn-secondary btn-sm" onclick="addPttRow()">+ ' + t('addTemplateTask') + '</button>';
+  html += '<button class="btn btn-secondary btn-sm" onclick="openPttTaskModal()">+ ' + t('addTemplateTask') + '</button>';
+  html += '<input type="hidden" id="ptt-current-index" value="-1" />';
   html += '</div>';
   html += '<div class="modal-footer">';
   html += '<button class="btn btn-secondary" onclick="closeModalForce()">' + t('cancel') + '</button>';
@@ -10530,58 +10565,95 @@ function renderPttRows() {
   var container = document.getElementById('ptt-rows');
   if (!container) return;
   var html = '';
-  for (var i = 0; i < pttDraft.length; i++) {
-    var x = pttDraft[i];
-    html += '<div class="template-card" style="margin-bottom:8px;cursor:default;">';
-    html += '<div class="form-row">';
-    html += '<div class="form-group" style="flex:2;"><label>' + t('fieldTitle') + ' *</label><input type="text" id="ptt-title-' + i + '" value="' + sanitize(x.Title) + '" /></div>';
-    html += '<div class="form-group"><label>' + t('fieldStatus') + '</label><select id="ptt-status-' + i + '">' + pttStatusOptions(x.Status) + '</select></div>';
-    html += '<div class="form-group"><label>' + t('fieldPriority') + '</label><select id="ptt-priority-' + i + '">' + pttPriorityOptions(x.Priority) + '</select></div>';
-    html += '<div class="form-group" style="display:flex;align-items:flex-end;"><button class="btn-icon" onclick="removePttRow(' + i + ')" title="' + t('delete') + '">&#128465;&#65039;</button></div>';
-    html += '</div>';
-    html += '<div class="form-group"><label>' + t('fieldDescription') + '</label><textarea id="ptt-desc-' + i + '" rows="2">' + sanitize(x.Description) + '</textarea></div>';
-    html += '<div class="form-row">';
-    html += '<div class="form-group"><label>' + t('fieldGroup') + '</label><select id="ptt-group-' + i + '">' + pttSelectOptions(groups, 'Name', x.Group_Name) + '</select></div>';
-    html += '<div class="form-group"><label>' + t('fieldCategory') + '</label><select id="ptt-category-' + i + '">' + pttSelectOptions(categories, 'Name', x.Category) + '</select></div>';
-    html += '<div class="form-group"><label>' + t('tag') + '</label><select id="ptt-tag-' + i + '">' + pttSelectOptions(tags, 'Name', x.Tag) + '</select></div>';
-    html += '</div>';
-    html += '<div class="form-row">';
-    html += '<div class="form-group"><label>&#128337;&#65039; ' + t('recurrence') + '</label><select id="ptt-recurrence-' + i + '">' + pttRecurrenceOptions(x.Recurrence) + '</select></div>';
-    html += '<div class="form-group"><label>' + t('fieldEstimatedTime') + '</label><input type="number" id="ptt-hours-' + i + '" step="0.5" min="0" value="' + sanitize(x.Estimated_Hours) + '" /></div>';
-    html += '<div class="form-group"><label>' + (currentLang === 'fr' ? 'Durée' : 'Duration') + '</label><select id="ptt-duration-' + i + '">' + pttDurationOptions(x.Duration) + '</select></div>';
-    html += '</div>';
-    html += '</div>';
-  }
   if (pttDraft.length === 0) {
     html = '<div style="text-align:center;padding:12px;color:#94a3b8;font-size:13px;">' + t('noTemplateTasks') + '</div>';
+  } else {
+    html += '<div class="task-list-compact">';
+    for (var i = 0; i < pttDraft.length; i++) {
+      var x = pttDraft[i];
+      html += '<div class="task-item-simple" onclick="openPttTaskModal(' + i + ')">';
+      html += '<span class="task-title-simple">' + (x.Title ? sanitize(x.Title) : '<em style="color:#94a3b8;">' + t('newTask') + '</em>') + '</span>';
+      html += '<button class="btn-icon" onclick="removePttRow(' + i + ')" title="' + t('delete') + '" style="margin-left:8px;" onclick="event.stopPropagation()">&#128465;&#65039;</button>';
+      html += '</div>';
+    }
+    html += '</div>';
   }
   container.innerHTML = html;
 }
 
-function collectPttDraftFromDom() {
-  for (var i = 0; i < pttDraft.length; i++) {
-    var g = function(id) { var el = document.getElementById(id); return el ? el.value : ''; };
-    pttDraft[i].Title = g('ptt-title-' + i).trim();
-    pttDraft[i].Description = g('ptt-desc-' + i);
-    pttDraft[i].Status = g('ptt-status-' + i) || 'todo';
-    pttDraft[i].Priority = g('ptt-priority-' + i) || 'medium';
-    pttDraft[i].Group_Name = g('ptt-group-' + i);
-    pttDraft[i].Category = g('ptt-category-' + i);
-    pttDraft[i].Tag = g('ptt-tag-' + i);
-    pttDraft[i].Recurrence = g('ptt-recurrence-' + i) || 'none';
-    pttDraft[i].Estimated_Hours = g('ptt-hours-' + i);
-    pttDraft[i].Duration = g('ptt-duration-' + i);
-  }
+function openPttTaskModal(idx) {
+  if (idx === undefined) idx = -1;
+  // Sauvegarder l'état des champs du modal template
+  var nameEl = document.getElementById('ptpl-name');
+  var descEl = document.getElementById('ptpl-desc');
+  templateModalState.name = nameEl ? nameEl.value : '';
+  templateModalState.desc = descEl ? descEl.value : '';
+  pushModal();
+  var isNew = idx === -1;
+  var x = isNew ? { Title: '', Description: '', Status: 'todo', Priority: 'medium', Group_Name: '', Category: '', Tag: '', Recurrence: 'none', Estimated_Hours: '', Duration: '' } : pttDraft[idx];
+  
+  var html = '<div class="modal-overlay" onclick="closeCurrentModalOnly()">';
+  html += '<div class="modal" onclick="event.stopPropagation()">';
+  html += '<div class="modal-header"><h3>' + t(isNew ? 'newTask' : 'editTask') + '</h3><button class="modal-close" onclick="closeCurrentModalOnly()">&#10005;</button></div>';
+  html += '<div class="modal-body">';
+  html += '<div class="form-group"><label>' + t('fieldTitle') + ' *</label><input type="text" id="ptt-modal-title" value="' + sanitize(x.Title) + '" /></div>';
+  html += '<div class="form-group"><label>' + t('fieldDescription') + '</label><textarea id="ptt-modal-desc" rows="3">' + sanitize(x.Description || '') + '</textarea></div>';
+  html += '<div class="form-row">';
+  html += '<div class="form-group"><label>' + t('fieldStatus') + '</label><select id="ptt-modal-status">' + pttStatusOptions(x.Status) + '</select></div>';
+  html += '<div class="form-group"><label>' + t('fieldPriority') + '</label><select id="ptt-modal-priority">' + pttPriorityOptions(x.Priority) + '</select></div>';
+  html += '</div>';
+  html += '<div class="form-row">';
+  html += '<div class="form-group"><label>' + t('fieldGroup') + '</label><select id="ptt-modal-group">' + pttSelectOptions(groups, 'Name', x.Group_Name) + '</select></div>';
+  html += '<div class="form-group"><label>' + t('fieldCategory') + '</label><select id="ptt-modal-category">' + pttSelectOptions(categories, 'Name', x.Category) + '</select></div>';
+  html += '<div class="form-group"><label>' + t('tag') + '</label><select id="ptt-modal-tag">' + pttSelectOptions(tags, 'Name', x.Tag) + '</select></div>';
+  html += '</div>';
+  html += '<div class="form-row">';
+  html += '<div class="form-group"><label>&#128337;&#65039; ' + t('recurrence') + '</label><select id="ptt-modal-recurrence">' + pttRecurrenceOptions(x.Recurrence) + '</select></div>';
+  html += '<div class="form-group"><label>' + t('fieldEstimatedTime') + '</label><input type="number" id="ptt-modal-hours" step="0.5" min="0" value="' + sanitize(x.Estimated_Hours) + '" /></div>';
+  html += '<div class="form-group"><label>' + (currentLang === 'fr' ? 'Durée' : 'Duration') + '</label><select id="ptt-modal-duration">' + pttDurationOptions(x.Duration) + '</select></div>';
+  html += '</div>';
+  html += '</div>';
+  html += '<div class="modal-footer">';
+  html += '<button class="btn btn-secondary" onclick="closeCurrentModalOnly()">' + t('cancel') + '</button>';
+  html += '<button class="btn btn-primary" onclick="savePttTaskModal(' + idx + ')">' + t('save') + '</button>';
+  html += '</div></div></div>';
+
+  document.getElementById('modal-container').innerHTML = html;
+  document.getElementById('ptt-modal-title').focus();
 }
 
-function addPttRow() {
-  collectPttDraftFromDom();
-  pttDraft.push({ Title: '', Description: '', Status: 'todo', Priority: 'medium', Group_Name: '', Category: '', Tag: '', Recurrence: 'none', Estimated_Hours: '', Duration: '' });
+function savePttTaskModal(idx) {
+  var title = document.getElementById('ptt-modal-title').value.trim();
+  if (!title) { showToast(t('fieldTitle') + ' ' + t('required'), 'error'); return; }
+  
+  var task = {
+    Title: title,
+    Description: document.getElementById('ptt-modal-desc').value,
+    Status: document.getElementById('ptt-modal-status').value || 'todo',
+    Priority: document.getElementById('ptt-modal-priority').value || 'medium',
+    Group_Name: document.getElementById('ptt-modal-group').value || '',
+    Category: document.getElementById('ptt-modal-category').value || '',
+    Tag: document.getElementById('ptt-modal-tag').value || '',
+    Recurrence: document.getElementById('ptt-modal-recurrence').value || 'none',
+    Estimated_Hours: document.getElementById('ptt-modal-hours').value,
+    Duration: document.getElementById('ptt-modal-duration').value || ''
+  };
+  
+  if (idx === -1) {
+    pttDraft.push(task);
+  } else {
+    pttDraft[idx] = task;
+  }
+  popModal();
+  restoreTemplateModalState();
   renderPttRows();
 }
 
+function addPttRow() {
+  openPttTaskModal();
+}
+
 function removePttRow(idx) {
-  collectPttDraftFromDom();
   pttDraft.splice(idx, 1);
   renderPttRows();
 }
@@ -10591,7 +10663,6 @@ async function saveProjectTemplate() {
   var nameEl = document.getElementById('ptpl-name');
   var name = nameEl ? nameEl.value.trim() : '';
   if (!name) { showToast(t('projectName') + ' ' + t('required'), 'error'); return; }
-  collectPttDraftFromDom();
   var rows = pttDraft.filter(function(x) {
     return x.Title || x.Description || x.Group_Name || x.Category || x.Tag || x.Estimated_Hours || x.Duration;
   });
