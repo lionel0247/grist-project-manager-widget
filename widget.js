@@ -1187,6 +1187,38 @@ function getColumnName(entity, field) {
   return columnMapping[entity][field] || field;
 }
 
+// Normalize value for BulkAddRecord - convert arrays and objects to appropriate scalar values
+function normalizeValue(val) {
+  if (val === null || val === undefined) return null;
+  if (Array.isArray(val)) {
+    // For arrays (including Grist ChoiceList with 'L' marker), extract values and join
+    // Grist ChoiceList: ["L", "val1", "val2"] or ["val1"] or [1, 2, 3]
+    var filtered = val.filter(function(v) { return v !== 'L' && v != null; });
+    return filtered.length > 0 ? filtered.join(',') : '';
+  }
+  if (typeof val === 'object') {
+    // For Ref objects (e.g., {id: 5, Name: "Cat"}), extract the id
+    // For plain objects, try to get id property, otherwise convert to JSON string
+    if (val.id !== undefined) {
+      return val.id;
+    }
+    return JSON.stringify(val);
+  }
+  return val;
+}
+
+// Deep normalize an object - recursively normalize all values
+function normalizeRecord(record) {
+  if (!record || typeof record !== 'object') return record;
+  var normalized = {};
+  for (var key in record) {
+    if (Object.prototype.hasOwnProperty.call(record, key)) {
+      normalized[key] = normalizeValue(record[key]);
+    }
+  }
+  return normalized;
+}
+
 // ChoiceList-safe role helpers
 // Grist ChoiceList is serialized as:
 //   - array: ["L", "role1", "role2"]  (first element is always "L" marker)
@@ -10578,12 +10610,12 @@ async function saveProjectTemplate() {
     if (editing) {
       tplId = pttDraftTplId;
       await grist.docApi.applyUserActions([
-        ['UpdateRecord', PROJECT_TEMPLATES_TABLE, tplId, {
+        ['UpdateRecord', PROJECT_TEMPLATES_TABLE, tplId, normalizeRecord({
           Name: name,
           Description: desc,
           Last_Modified_At: now,
           Last_Modified_By: userName
-        }]
+        })]
       ]);
       var existingTasks = getProjectTemplateTasks(tplId);
       if (existingTasks.length) {
@@ -10594,37 +10626,49 @@ async function saveProjectTemplate() {
       showToast(t('projectTemplateUpdated'), 'success');
     } else {
       var createRes = await grist.docApi.applyUserActions([
-        ['AddRecord', PROJECT_TEMPLATES_TABLE, null, {
+        ['AddRecord', PROJECT_TEMPLATES_TABLE, null, normalizeRecord({
           Name: name,
           Description: desc,
           Created_At: now,
           Created_By: userName,
           Last_Modified_At: now,
           Last_Modified_By: userName
-        }]
+        })]
       ]);
-      tplId = createRes && createRes.retValues && createRes.retValues[0];
+      // Extract template ID - handle {id: X}, X, or [X] formats
+      if (createRes && createRes.retValues && createRes.retValues[0]) {
+        var rawId = createRes.retValues[0];
+        if (Array.isArray(rawId) && rawId.length > 0) {
+          tplId = rawId[0];
+        } else if (typeof rawId === 'object' && rawId.id !== undefined) {
+          tplId = rawId.id;
+        } else {
+          tplId = rawId;
+        }
+      }
       showToast(t('projectTemplateCreated'), 'success');
     }
 
     if (tplId && rows.length) {
-      var taskRows = rows.map(function(x, idx) {
-        return {
+      var actions = [];
+      for (var i = 0; i < rows.length; i++) {
+        var x = rows[i];
+        actions.push(['AddRecord', PROJECT_TEMPLATE_TASKS_TABLE, null, normalizeRecord({
           Template_Id: tplId,
-          Title: x.Title,
-          Description: x.Description || '',
-          Status: x.Status || 'todo',
-          Priority: x.Priority || 'medium',
-          Group_Name: x.Group_Name || '',
-          Category: x.Category || '',
-          Tag: x.Tag || '',
-          Recurrence: x.Recurrence || 'none',
+          Title: normalizeValue(x.Title),
+          Description: normalizeValue(x.Description || ''),
+          Status: normalizeValue(x.Status || 'todo'),
+          Priority: normalizeValue(x.Priority || 'medium'),
+          Group_Name: normalizeValue(x.Group_Name || ''),
+          Category: normalizeValue(x.Category || ''),
+          Tag: normalizeValue(x.Tag || ''),
+          Recurrence: normalizeValue(x.Recurrence || 'none'),
           Estimated_Hours: parseFloat(x.Estimated_Hours) || 0,
-          Duration: x.Duration || '',
-          Order: idx + 1
-        };
-      });
-      await grist.docApi.applyUserActions([['BulkAddRecord', PROJECT_TEMPLATE_TASKS_TABLE, taskRows]]);
+          Duration: normalizeValue(x.Duration || ''),
+          Order: i + 1
+        })]);
+      }
+      await grist.docApi.applyUserActions(actions);
     }
 
     closeModalForce();
@@ -10723,44 +10767,58 @@ async function createProjectFromTemplate(tplId) {
   try {
     var projRecord = {};
     setField(projRecord, 'projects', 'name', name);
-    setField(projRecord, 'projects', 'description', tpl.Description || '');
+    setField(projRecord, 'projects', 'description', normalizeValue(tpl.Description || ''));
     setField(projRecord, 'projects', 'color', '#6366f1');
-    setField(projRecord, 'projects', 'status', 'active');
-    setField(projRecord, 'projects', 'lead', lead);
-    setField(projRecord, 'projects', 'projectManager', manager);
+    setField(projRecord, 'projects', 'status', normalizeValue('active'));
+    setField(projRecord, 'projects', 'lead', normalizeValue(lead || ''));
+    setField(projRecord, 'projects', 'projectManager', normalizeValue(manager || ''));
     if (PROJECTS_TABLE === DEFAULT_PROJECTS_TABLE) {
       projRecord.CreatedBy = currentUserEmail || '';
       projRecord.CreatedAt = new Date().toISOString();
     }
+    projRecord = normalizeRecord(projRecord);
     var projRes = await grist.docApi.applyUserActions([
       ['AddRecord', PROJECTS_TABLE, null, projRecord]
     ]);
-    var newProjectId = projRes && projRes.retValues && projRes.retValues[0];
+    // Extract project ID - handle {id: X}, X, or [X] formats
+    var newProjectId = null;
+    if (projRes && projRes.retValues && projRes.retValues[0]) {
+      var rawId = projRes.retValues[0];
+      if (Array.isArray(rawId) && rawId.length > 0) {
+        newProjectId = rawId[0];
+      } else if (typeof rawId === 'object' && rawId.id !== undefined) {
+        newProjectId = rawId.id;
+      } else {
+        newProjectId = rawId;
+      }
+    }
     if (!newProjectId) throw new Error('Project id not returned');
 
     if (tplTasks.length) {
       var assignee = lead ? getUserDisplayName(lead) : '';
-      var taskRows = tplTasks.map(function(x, idx) {
+      var actions2 = [];
+      for (var j = 0; j < tplTasks.length; j++) {
+        var x = tplTasks[j];
         var r = {};
-        setField(r, 'tasks', 'title', x.Title || '');
-        setField(r, 'tasks', 'description', x.Description || '');
-        setField(r, 'tasks', 'status', x.Status || 'todo');
-        setField(r, 'tasks', 'priority', x.Priority || 'medium');
-        setField(r, 'tasks', 'group', x.Group_Name || '');
-        setField(r, 'tasks', 'category', x.Category || '');
-        setField(r, 'tasks', 'tag', x.Tag || '');
-        setField(r, 'tasks', 'recurrence', x.Recurrence || 'none');
+        setField(r, 'tasks', 'title', normalizeValue(x.Title || ''));
+        setField(r, 'tasks', 'description', normalizeValue(x.Description || ''));
+        setField(r, 'tasks', 'status', normalizeValue(x.Status || 'todo'));
+        setField(r, 'tasks', 'priority', normalizeValue(x.Priority || 'medium'));
+        setField(r, 'tasks', 'group', normalizeValue(x.Group_Name || ''));
+        setField(r, 'tasks', 'category', normalizeValue(x.Category || ''));
+        setField(r, 'tasks', 'tag', normalizeValue(x.Tag || ''));
+        setField(r, 'tasks', 'recurrence', normalizeValue(x.Recurrence || 'none'));
         setField(r, 'tasks', 'estimatedHours', parseFloat(x.Estimated_Hours) || 0);
-        setField(r, 'tasks', 'duration', x.Duration || '');
+        setField(r, 'tasks', 'duration', normalizeValue(x.Duration || ''));
         setField(r, 'tasks', 'assignee', assignee);
         setField(r, 'tasks', 'startDate', null);
         setField(r, 'tasks', 'dueDate', null);
         setField(r, 'tasks', 'projectId', newProjectId);
-        r.Order = idx + 1;
+        r.Order = j + 1;
         setTaskCreationAudit(r);
-        return r;
-      });
-      await grist.docApi.applyUserActions([['BulkAddRecord', TASKS_TABLE, taskRows]]);
+        actions2.push(['AddRecord', TASKS_TABLE, null, normalizeRecord(r)]);
+      }
+      await grist.docApi.applyUserActions(actions2);
     }
 
     closeModalForce();
