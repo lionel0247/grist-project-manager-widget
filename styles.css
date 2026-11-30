@@ -1933,9 +1933,6 @@
       cursor: grabbing;
     }
     /* Drag & drop styles for template tasks (inspired by WBS system) */
-    .task-item-simple.ptt-drop-target {
-      box-shadow: 0 0 0 2px #3b82f6;
-    }
     .task-item-simple.ptt-drop-before::before {
       content: '';
       position: absolute;

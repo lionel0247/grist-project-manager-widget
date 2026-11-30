@@ -10575,7 +10575,7 @@ function renderPttRows() {
       var x = pttDraft[i];
       html += '<div class="task-item-simple" draggable="true" ondragstart="pttTaskDragStart(event, ' + i + ')" ondragover="pttRowDragOver(event)" ondragleave="pttRowDragLeave(event)" ondrop="pttTaskRowDrop(event, ' + i + ')" onclick="openPttTaskModal(' + i + ')">';
       html += '<span class="task-title-simple">' + (x.Title ? sanitize(x.Title) : '<em style="color:#94a3b8;">' + t('newTask') + '</em>') + '</span>';
-      html += '<button class="btn-icon" onclick="removePttRow(' + i + ')" title="' + t('delete') + '" style="margin-left:8px;" onclick="event.stopPropagation()">&#128465;&#65039;</button>';
+      html += '<button class="btn-icon" onclick="removePttRow(' + i + '); event.stopPropagation();" title="' + t('delete') + '" style="margin-left:8px;">&#128465;&#65039;</button>';
       html += '</div>';
     }
     html += '</div>';
