@@ -16,6 +16,7 @@ var i18n = {
     tabPlanning: 'Planning',
     tabProjectList: 'Projets',
     tabTemplates: 'Templates',
+    tabProjectTemplates: 'Templates projets',
     newTask: 'Nouvelle tâche',
     newProject: 'Nouveau projet',
     statTotal: 'Total',
@@ -101,6 +102,25 @@ var i18n = {
     taskMoved: 'Tâche déplacée.',
     templateCreated: 'Modèle créé !',
     templateDeleted: 'Modèle supprimé.',
+    projectTemplatesTitle: 'Templates de projets',
+    projectTemplatesSubtitle: 'Créez des projets à partir de modèles contenant plusieurs tâches',
+    projectTemplateSearchPlaceholder: 'Rechercher un template de projet...',
+    newProjectTemplate: 'Nouveau template de projet',
+    modalNewProjectTemplate: 'Nouveau template de projet',
+    modalEditProjectTemplate: 'Modifier le template de projet',
+    confirmDeleteProjectTemplate: 'Supprimer ce template de projet et ses tâches ?',
+    projectTemplateCreated: 'Template de projet créé !',
+    projectTemplateUpdated: 'Template de projet mis à jour !',
+    projectTemplateDeleted: 'Template de projet supprimé.',
+    projectTemplateTasks: 'Tâches du template',
+    addTemplateTask: 'Ajouter une tâche',
+    noTemplateTasks: 'Aucune tâche dans ce template',
+    noProjectTemplates: 'Aucun template de projet',
+    templateTaskCount: 'tâche(s)',
+    createProjectFromTemplate: 'Créer un projet',
+    durationFull: 'Journée',
+    durationMorning: 'Matin',
+    durationAfternoon: 'Après-midi',
     overdue: 'En retard',
     noDate: 'Aucune date',
     notDefined: 'Non définie',
@@ -161,7 +181,9 @@ var i18n = {
     manageProjects: 'Gérer les projets',
     project: 'Projet',
     projectName: 'Nom du projet',
+    templateName: 'Nom du template',
     projectLead: 'Responsable',
+    projectManager: 'Chef de projet',
     projectDescription: 'Description',
     projectColor: 'Couleur',
     projectStatus: 'Statut',
@@ -323,6 +345,7 @@ var i18n = {
     actNoActivity: 'Aucune activité récente',
     actLoadMore: 'Voir plus',
     edit: 'Modifier',
+    modalEditTask: 'Modifier la tâche',
     required: 'requis',
     tag: 'Tag',
     globalSearchPlaceholder: 'Rechercher...',
@@ -369,6 +392,7 @@ var i18n = {
     tabPlanning: 'Planning',
     tabProjectList: 'Project List',
     tabTemplates: 'Templates',
+    tabProjectTemplates: 'Project templates',
     newTask: 'New task',
     newProject: 'New project',
     statTotal: 'Total',
@@ -454,6 +478,25 @@ var i18n = {
     taskMoved: 'Task moved.',
     templateCreated: 'Template created!',
     templateDeleted: 'Template deleted.',
+    projectTemplatesTitle: 'Project templates',
+    projectTemplatesSubtitle: 'Create projects from templates containing several tasks',
+    projectTemplateSearchPlaceholder: 'Search a project template...',
+    newProjectTemplate: 'New project template',
+    modalNewProjectTemplate: 'New project template',
+    modalEditProjectTemplate: 'Edit project template',
+    confirmDeleteProjectTemplate: 'Delete this project template and its tasks?',
+    projectTemplateCreated: 'Project template created!',
+    projectTemplateUpdated: 'Project template updated!',
+    projectTemplateDeleted: 'Project template deleted.',
+    projectTemplateTasks: 'Template tasks',
+    addTemplateTask: 'Add task',
+    noTemplateTasks: 'No tasks in this template',
+    noProjectTemplates: 'No project templates',
+    templateTaskCount: 'task(s)',
+    createProjectFromTemplate: 'Create project',
+    durationFull: 'Full day',
+    durationMorning: 'Morning',
+    durationAfternoon: 'Afternoon',
     notifications: 'Alerts',
     overdueTasksAlert: 'overdue task(s)',
     upcomingTasksAlert: 'upcoming task(s) (3d)',
@@ -510,7 +553,9 @@ var i18n = {
     manageProjects: 'Manage projects',
     project: 'Project',
     projectName: 'Project name',
+    templateName: 'Template name',
     projectLead: 'Lead',
+    projectManager: 'Project manager',
     projectDescription: 'Description',
     projectColor: 'Color',
     projectStatus: 'Status',
@@ -676,6 +721,7 @@ var i18n = {
     actNoActivity: 'No recent activity',
     actLoadMore: 'Load more',
     edit: 'Edit',
+    modalEditTask: 'Edit task',
     required: 'required',
     tag: 'Tag',
     globalSearchPlaceholder: 'Search...',
@@ -751,6 +797,8 @@ var tasks = [];
 var users = [];
 var groups = [];
 var templates = [];
+var projectTemplates = [];
+var projectTemplateTasks = [];
 var subtasks = [];
 var dependencies = [];
 var comments = [];
@@ -949,10 +997,18 @@ var TASKS_TABLE = 'PM_Tasks';
 var USERS_TABLE = 'PM_Users';
 var GROUPS_TABLE = 'PM_Groups';
 var TEMPLATES_TABLE = 'PM_Templates';
+var PROJECT_TEMPLATES_TABLE = 'PM_ProjectTemplates';
+var PROJECT_TEMPLATE_TASKS_TABLE = 'PM_ProjectTemplateTasks';
 var SUBTASKS_TABLE = 'PM_Subtasks';
 var DEPENDENCIES_TABLE = 'PM_Dependencies';
 var COMMENTS_TABLE = 'PM_Comments';
 var TIME_ENTRIES_TABLE = 'PM_TimeEntries';
+// Pile pour gérer les modaux imbriqués (ex: template -> tâche du template)
+var modalStack = [];
+// Sauvegarde de l'état du modal template (nom, description) quand on ouvre un modal de tâche
+var templateModalState = {};
+// Drag & drop pour les tâches des templates projets (inspiré du système WBS)
+var pttDrag = null;
 var CUSTOM_FIELDS_TABLE = 'PM_CustomFields';
 var CUSTOM_FIELD_VALUES_TABLE = 'PM_CustomFieldValues';
 var CATEGORIES_TABLE = 'PM_Categories';
@@ -1141,6 +1197,38 @@ function getColumnName(entity, field) {
   return columnMapping[entity][field] || field;
 }
 
+// Normalize value for BulkAddRecord - convert arrays and objects to appropriate scalar values
+function normalizeValue(val) {
+  if (val === null || val === undefined) return null;
+  if (Array.isArray(val)) {
+    // For arrays (including Grist ChoiceList with 'L' marker), extract values and join
+    // Grist ChoiceList: ["L", "val1", "val2"] or ["val1"] or [1, 2, 3]
+    var filtered = val.filter(function(v) { return v !== 'L' && v != null; });
+    return filtered.length > 0 ? filtered.join(',') : '';
+  }
+  if (typeof val === 'object') {
+    // For Ref objects (e.g., {id: 5, Name: "Cat"}), extract the id
+    // For plain objects, try to get id property, otherwise convert to JSON string
+    if (val.id !== undefined) {
+      return val.id;
+    }
+    return JSON.stringify(val);
+  }
+  return val;
+}
+
+// Deep normalize an object - recursively normalize all values
+function normalizeRecord(record) {
+  if (!record || typeof record !== 'object') return record;
+  var normalized = {};
+  for (var key in record) {
+    if (Object.prototype.hasOwnProperty.call(record, key)) {
+      normalized[key] = normalizeValue(record[key]);
+    }
+  }
+  return normalized;
+}
+
 // ChoiceList-safe role helpers
 // Grist ChoiceList is serialized as:
 //   - array: ["L", "role1", "role2"]  (first element is always "L" marker)
@@ -1202,6 +1290,30 @@ function toEpoch(dateStr) {
   var d = new Date(dateStr);
   if (isNaN(d.getTime())) return null;
   return Math.floor(d.getTime() / 1000);
+}
+
+// Safely parse an integer from a value, returning 0 if invalid
+// Handles both string and number inputs, converting floats like 1.0 to integers
+function parseIntSafe(value) {
+  if (value === null || value === undefined || value === '') return 0;
+  
+  // If already an integer, return as is
+  if (Number.isInteger(value)) return value;
+  
+  // If it's a float that's a whole number (e.g., 1.0, 2.0), convert to integer
+  if (typeof value === 'number' && !isNaN(value)) {
+    return Math.floor(value);
+  }
+  
+  // If it's a string, try to parse it
+  if (typeof value === 'string') {
+    var num = Number(value);
+    if (!isNaN(num)) {
+      return Math.floor(num);
+    }
+  }
+  
+  return 0;
 }
 
 function fromEpoch(ts) {
@@ -1845,6 +1957,7 @@ function switchTab(tabId) {
   if (tabId === 'planning') renderPlanningView();
   if (tabId === 'projectList') renderProjectListView();
   if (tabId === 'templates') renderTemplatesView();
+  if (tabId === 'projectTemplates') renderProjectTemplatesView();
   if (tabId === 'stats') renderStatsView();
   if (tabId === 'team') renderTeamView();
   if (tabId === 'settings') renderSettingsView();
@@ -1932,6 +2045,39 @@ async function ensureTables() {
           { id: 'Recurrence', type: 'Text' },
           { id: 'Usage_Count', type: 'Int' },
           { id: 'Updated_At', type: 'Date' }
+        ]]
+      ]);
+    }
+
+    // Templates de projets (owner only) : 1 ligne = 1 template, tâches dans PM_ProjectTemplateTasks
+    if (existingTables.indexOf(PROJECT_TEMPLATES_TABLE) === -1) {
+      await grist.docApi.applyUserActions([
+        ['AddTable', PROJECT_TEMPLATES_TABLE, [
+          { id: 'Name', type: 'Text' },
+          { id: 'Description', type: 'Text' },
+          { id: 'Created_At', type: 'DateTime' },
+          { id: 'Created_By', type: 'Text' },
+          { id: 'Last_Modified_At', type: 'DateTime' },
+          { id: 'Last_Modified_By', type: 'Text' }
+        ]]
+      ]);
+    }
+
+    if (existingTables.indexOf(PROJECT_TEMPLATE_TASKS_TABLE) === -1) {
+      await grist.docApi.applyUserActions([
+        ['AddTable', PROJECT_TEMPLATE_TASKS_TABLE, [
+          { id: 'Template_Id', type: 'Ref:PM_ProjectTemplates' },
+          { id: 'Title', type: 'Text' },
+          { id: 'Description', type: 'Text' },
+          { id: 'Status', type: 'Choice', widgetOptions: JSON.stringify({ choices: ['todo', 'progress', 'done'] }) },
+          { id: 'Priority', type: 'Choice', widgetOptions: JSON.stringify({ choices: ['high', 'medium', 'low'] }) },
+          { id: 'Group_Name', type: 'Text' },
+          { id: 'Category', type: 'Text' },
+          { id: 'Tag', type: 'Text' },
+          { id: 'Recurrence', type: 'Choice', widgetOptions: JSON.stringify({ choices: ['none', 'daily', 'weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'] }) },
+          { id: 'Estimated_Hours', type: 'Numeric' },
+          { id: 'Duration', type: 'Text' },
+          { id: 'Order', type: 'Int' }
         ]]
       ]);
     }
@@ -2447,7 +2593,7 @@ async function loadAllData() {
       var archivedCol = getColumnName('tasks', 'archived');
       var durationCol = getColumnName('tasks', 'duration');
       for (var i = 0; i < taskData.id.length; i++) {
-        var task = { id: taskData.id[i] };
+        var task = { id: parseIntSafe(taskData.id[i]) || taskData.id[i] };
 
         task.Title = taskData[titleCol] ? taskData[titleCol][i] : '';
         task.Description = taskData[descCol] ? taskData[descCol][i] : '';
@@ -2460,7 +2606,7 @@ async function loadAllData() {
         task.Category = taskData[categoryCol] ? taskData[categoryCol][i] : '';
         task.Tag = taskData[tagCol] ? taskData[tagCol][i] : '';
         task.Recurrence = taskData[recurrenceCol] ? taskData[recurrenceCol][i] : 'none';
-        task.Estimated_Hours = taskData[estimatedHoursCol] ? taskData[estimatedHoursCol][i] : 0;
+        task.Estimated_Hours = taskData[estimatedHoursCol] ? Number(taskData[estimatedHoursCol][i]) || 0 : 0;
         task.Created_At = taskData[createdAtCol] ? taskData[createdAtCol][i] : null;
         task.Created_By = taskData[createdByCol] ? taskData[createdByCol][i] : '';
         task.Last_Modified_By = taskData[lastModifiedByCol] ? taskData[lastModifiedByCol][i] : null;
@@ -2474,7 +2620,7 @@ async function loadAllData() {
         task.Informed = taskData.Informed ? taskData.Informed[i] || '' : '';
         task.Extension_Date = taskData.Extension_Date ? taskData.Extension_Date[i] : null;
         task.Auto_Extend = taskData.Auto_Extend ? !!taskData.Auto_Extend[i] : false;
-        task.Order = taskData.Order ? (taskData.Order[i] || 0) : 0;
+        task.Order = taskData.Order ? parseIntSafe(taskData.Order[i]) : 0;
 
         tasks.push(task);
       }
@@ -2547,14 +2693,61 @@ async function loadAllData() {
     templates = [];
   }
 
+  // Templates de projets (owner only : en cas d'absence de droits, fetchTable lève une erreur -> listes vides)
+  try {
+    var ptplData = await grist.docApi.fetchTable(PROJECT_TEMPLATES_TABLE);
+    projectTemplates = [];
+    if (ptplData && ptplData.id) {
+      for (var pi = 0; pi < ptplData.id.length; pi++) {
+        projectTemplates.push({
+          id: ptplData.id[pi],
+          Name: ptplData.Name ? ptplData.Name[pi] : '',
+          Description: ptplData.Description ? ptplData.Description[pi] : '',
+          Created_At: ptplData.Created_At ? ptplData.Created_At[pi] : null,
+          Created_By: ptplData.Created_By ? ptplData.Created_By[pi] : '',
+          Last_Modified_At: ptplData.Last_Modified_At ? ptplData.Last_Modified_At[pi] : null,
+          Last_Modified_By: ptplData.Last_Modified_By ? ptplData.Last_Modified_By[pi] : ''
+        });
+      }
+    }
+  } catch (e) {
+    projectTemplates = [];
+  }
+
+  try {
+    var pttData = await grist.docApi.fetchTable(PROJECT_TEMPLATE_TASKS_TABLE);
+    projectTemplateTasks = [];
+    if (pttData && pttData.id) {
+      for (var pj = 0; pj < pttData.id.length; pj++) {
+        projectTemplateTasks.push({
+          id: pttData.id[pj],
+          Template_Id: pttData.Template_Id ? pttData.Template_Id[pj] : null,
+          Title: pttData.Title ? pttData.Title[pj] : '',
+          Description: pttData.Description ? pttData.Description[pj] : '',
+          Status: pttData.Status ? pttData.Status[pj] : 'todo',
+          Priority: pttData.Priority ? pttData.Priority[pj] : 'medium',
+          Group_Name: pttData.Group_Name ? pttData.Group_Name[pj] : '',
+          Category: pttData.Category ? pttData.Category[pj] : '',
+          Tag: pttData.Tag ? pttData.Tag[pj] : '',
+          Recurrence: pttData.Recurrence ? pttData.Recurrence[pj] : 'none',
+          Estimated_Hours: pttData.Estimated_Hours ? pttData.Estimated_Hours[pj] : 0,
+          Duration: pttData.Duration ? pttData.Duration[pj] : '',
+          Order: pttData.Order ? pttData.Order[pj] : 0
+        });
+      }
+    }
+  } catch (e) {
+    projectTemplateTasks = [];
+  }
+
   try {
     var subtaskData = await grist.docApi.fetchTable(SUBTASKS_TABLE);
     subtasks = [];
     if (subtaskData && subtaskData.id) {
       for (var i = 0; i < subtaskData.id.length; i++) {
         subtasks.push({
-          id: subtaskData.id[i],
-          Parent_Task_Id: subtaskData.Parent_Task_Id ? subtaskData.Parent_Task_Id[i] : null,
+          id: parseIntSafe(subtaskData.id[i]) || subtaskData.id[i],
+          Parent_Task_Id: subtaskData.Parent_Task_Id ? parseIntSafe(subtaskData.Parent_Task_Id[i]) || subtaskData.Parent_Task_Id[i] : null,
           Title: subtaskData.Title ? subtaskData.Title[i] : '',
           Description: subtaskData.Description ? subtaskData.Description[i] : '',
           Status: subtaskData.Status ? subtaskData.Status[i] : 'todo',
@@ -2582,9 +2775,9 @@ async function loadAllData() {
     if (depData && depData.id) {
       for (var i = 0; i < depData.id.length; i++) {
         dependencies.push({
-          id: depData.id[i],
-          Task_Id: depData.Task_Id ? depData.Task_Id[i] : null,
-          Depends_On_Task_Id: depData.Depends_On_Task_Id ? depData.Depends_On_Task_Id[i] : null,
+          id: parseIntSafe(depData.id[i]) || depData.id[i],
+          Task_Id: depData.Task_Id ? parseIntSafe(depData.Task_Id[i]) || depData.Task_Id[i] : null,
+          Depends_On_Task_Id: depData.Depends_On_Task_Id ? parseIntSafe(depData.Depends_On_Task_Id[i]) || depData.Depends_On_Task_Id[i] : null,
           Created_At: depData.Created_At ? depData.Created_At[i] : null
         });
       }
@@ -2742,7 +2935,7 @@ async function loadAllData() {
       
       for (var i = 0; i < projData.id.length; i++) {
         projects.push({
-          id: projData.id[i],
+          id: parseIntSafe(projData.id[i]) || projData.id[i],
           Name: projData[nameCol] ? projData[nameCol][i] : '',
           Description: projData[descCol] ? projData[descCol][i] : '',
           Color: projData[colorCol] ? projData[colorCol][i] : '#6366f1',
@@ -3586,6 +3779,7 @@ function refreshAllViews() {
     if (tab === 'planning') renderPlanningView();
     if (tab === 'projectList') renderProjectListView();
     if (tab === 'templates') renderTemplatesView();
+    if (tab === 'projectTemplates') renderProjectTemplatesView();
     if (tab === 'stats') renderStatsView();
     if (tab === 'team') renderTeamView();
   }
@@ -7814,7 +8008,7 @@ function openNewTaskModal(defaultStatus) {
   html += '<div></div>';
   html += '<div style="display:flex;gap:8px;">';
   html += '<button class="btn btn-secondary" onclick="closeModalForce()">' + t('cancel') + '</button>';
-  html += '<button class="btn btn-primary" onclick="createTask()">' + t('save') + '</button>';
+  html += '<button class="btn btn-primary" onclick="updateTask(' + task.id + ')">' + t('save') + '</button>';
   html += '</div></div>';
 
   html += '</div></div>'; // end modal + overlay
@@ -7846,8 +8040,8 @@ async function startNewTask(defaultStatus, dateStr, prefill) {
   if (prefill.group) setField(record, 'tasks', 'group', prefill.group);
   if (prefill.tag) setField(record, 'tasks', 'tag', prefill.tag);
   if (prefill.recurrence && prefill.recurrence !== 'none')   setField(record, 'tasks', 'recurrence', prefill.recurrence);
-  if (prefill.estimatedHours) setField(record, 'tasks', 'estimatedHours', prefill.estimatedHours);
-  if (taskProjectId) setField(record, 'tasks', 'projectId', taskProjectId);
+  if (prefill.estimatedHours) setField(record, 'tasks', 'estimatedHours', Number(prefill.estimatedHours) || 0);
+  setField(record, 'tasks', 'projectId', taskProjectId || null);
   setTaskCreationAudit(record);
 
   // WBS : nouvelle tâche en fin de liste de son projet
@@ -7919,8 +8113,8 @@ async function startNewTaskFast(defaultStatus, dateStr, prefill) {
   if (prefill.group) setField(record, 'tasks', 'group', prefill.group);
   if (prefill.tag) setField(record, 'tasks', 'tag', prefill.tag);
   if (prefill.recurrence && prefill.recurrence !== 'none') setField(record, 'tasks', 'recurrence', prefill.recurrence);
-  if (prefill.estimatedHours) setField(record, 'tasks', 'estimatedHours', prefill.estimatedHours);
-  if (taskProjectId) setField(record, 'tasks', 'projectId', taskProjectId);
+  if (prefill.estimatedHours) setField(record, 'tasks', 'estimatedHours', Number(prefill.estimatedHours) || 0);
+  setField(record, 'tasks', 'projectId', taskProjectId || null);
   setTaskCreationAudit(record);
 
   // WBS : nouvelle tâche en fin de liste de son projet
@@ -7936,6 +8130,8 @@ async function startNewTaskFast(defaultStatus, dateStr, prefill) {
   try {
     var res = await grist.docApi.applyUserActions([['AddRecord', TASKS_TABLE, null, record]]);
     var _newId = (res && res.retValues && res.retValues[0]) || null;
+    // Ensure IDs are integers
+    if (_newId != null) _newId = parseIntSafe(_newId);
     if (!stillOpen()) {
       // Modale fermée entre-temps : closeModalForce gère déjà la suppression
       // du brouillon (sans titre) ou updateTask enregistre (avec titre).
@@ -7943,6 +8139,8 @@ async function startNewTaskFast(defaultStatus, dateStr, prefill) {
       return _newId;
     }
     var newId = (res && res.retValues && res.retValues[0]) || null;
+    // Ensure newId is an integer
+    if (newId != null) newId = parseIntSafe(newId);
     tasks = tasks.filter(function(tk) { return tk.id !== tempId; });
     if (!newId) {
       if (draftTaskId === tempId) draftTaskId = null;
@@ -7955,8 +8153,11 @@ async function startNewTaskFast(defaultStatus, dateStr, prefill) {
     draftTaskId = newId;
     // Corriger en place les handlers qui référencent l'id temporaire, sans
     // re-rendre la modale (préserve la saisie en cours de l'utilisateur).
-    var saveBtn = document.querySelector('.modal-detail-top button.btn-primary[onclick*="updateTask"]');
-    if (saveBtn) saveBtn.setAttribute('onclick', 'updateTask(' + newId + ')');
+    // Mettre à jour tous les boutons updateTask pour utiliser le nouvel ID
+    var allSaveBtns = document.querySelectorAll('#modal-container button.btn-primary[onclick*="updateTask"]');
+    for (var i = 0; i < allSaveBtns.length; i++) {
+      allSaveBtns[i].setAttribute('onclick', 'updateTask(' + newId + ')');
+    }
     var tabBtns = document.querySelectorAll('#modal-container [onclick*="(' + tempId + ')"]');
     for (var bi = 0; bi < tabBtns.length; bi++) {
       tabBtns[bi].setAttribute('onclick', tabBtns[bi].getAttribute('onclick').replace(/\(' + tempId + '\)/g, '(' + newId + ')'));
@@ -8750,7 +8951,7 @@ function openSubtaskDepModal(subtaskId, taskId) {
 
 async function updateSubtaskDep(subtaskId, taskId) {
   var select = document.getElementById('subtask-blocker-select');
-  var blockerId = select.value ? parseInt(select.value) : null;
+  var blockerId = select.value ? parseIntSafe(select.value) : null;
   
   try {
     await grist.docApi.applyUserActions([
@@ -8821,7 +9022,7 @@ async function persistTaskFormFields(taskId) {
   if (!title) { showToast(t('fieldTitle') + ' ' + t('required'), 'error'); return; }
   var el;
   var projectEl = document.getElementById('task-project');
-  var projectId = projectEl && projectEl.value ? parseInt(projectEl.value) : 0;
+  var projectId = projectEl && projectEl.value ? parseIntSafe(projectEl.value) : 0;
   if (!projectId) { showToast(t('project') + ' ' + t('required'), 'error'); return; }
   var record = {};
   setField(record, 'tasks', 'title', title);
@@ -8838,7 +9039,7 @@ async function persistTaskFormFields(taskId) {
   if ((el = document.getElementById('task-start'))) setField(record, 'tasks', 'startDate', toEpoch(el.value));
   if ((el = document.getElementById('task-due'))) setField(record, 'tasks', 'dueDate', toEpoch(el.value));
   if ((el = document.getElementById('task-category'))) setField(record, 'tasks', 'category', el.value.trim());
-  if ((el = document.getElementById('task-project'))) setField(record, 'tasks', 'projectId', el.value ? parseInt(el.value) : 0);
+  if ((el = document.getElementById('task-project'))) setField(record, 'tasks', 'projectId', el.value ? parseIntSafe(el.value) : 0);
   if ((el = document.getElementById('task-recurrence'))) setField(record, 'tasks', 'recurrence', el.value);
   if ((el = document.getElementById('task-tag'))) setField(record, 'tasks', 'tag', el.value.trim());
   if ((el = document.getElementById('task-extension-date'))) record.Extension_Date = toEpoch(el.value);
@@ -9132,7 +9333,7 @@ async function generateSubtaskOccurrences(subtaskId, parentTaskId) {
 
 async function addDependency(taskId) {
   var select = document.getElementById('dep-select');
-  var dependsOnId = parseInt(select.value);
+  var dependsOnId = parseIntSafe(select.value);
   if (!dependsOnId) return;
   var savedAssignees = editAssignees.slice();
   var savedAccountable = editAccountable.slice();
@@ -9731,6 +9932,40 @@ function closeModalForce() {
   document.getElementById('modal-container').innerHTML = '';
 }
 
+// Fonctions pour gérer la pile de modaux imbriqués
+function pushModal() {
+  modalStack.push(document.getElementById('modal-container').innerHTML);
+}
+
+function popModal() {
+  if (modalStack.length > 0) {
+    document.getElementById('modal-container').innerHTML = modalStack.pop();
+    return true;
+  }
+  return false;
+}
+
+function closeCurrentModalOnly() {
+  if (popModal()) {
+    // Un modal parent existe, restaurer son état
+    restoreTemplateModalState();
+  } else {
+    document.getElementById('modal-container').innerHTML = '';
+  }
+}
+
+function restoreTemplateModalState() {
+  var nameEl = document.getElementById('ptpl-name');
+  var descEl = document.getElementById('ptpl-desc');
+  if (nameEl && templateModalState.name !== undefined) {
+    nameEl.value = templateModalState.name;
+  }
+  if (descEl && templateModalState.desc !== undefined) {
+    descEl.value = templateModalState.desc;
+  }
+  templateModalState = {};
+}
+
 // =============================================================================
 // CRUD OPERATIONS
 // =============================================================================
@@ -9832,13 +10067,19 @@ async function setTaskModificationAudit(record, task, isDraft) {
   return true;
 }
 
+// =============================================================================
+// FONCTION OBSOLETE - Remplacée par updateTask()
+// Cette fonction n'est plus utilisée. Les deux boutons du modal de création
+// appellent maintenant updateTask(draftTaskId) pour une logique unifiée.
+// =============================================================================
+/*
 async function createTask() {
   await refreshCurrentUserEmail();
   var title = document.getElementById('task-title').value.trim();
   if (!title) { showToast(t('fieldTitle') + ' ' + t('required'), 'error'); return; }
 
   var projectEl = document.getElementById('task-project');
-  var projectId = projectEl && projectEl.value ? parseInt(projectEl.value) : 0;
+  var projectId = projectEl && projectEl.value ? parseIntSafe(projectEl.value) : 0;
   if (!projectId) { showToast(t('project') + ' ' + t('required'), 'error'); return; }
 
   var record = {};
@@ -9881,6 +10122,10 @@ async function createTask() {
       ['AddRecord', TASKS_TABLE, null, record]
     ]);
     var newTaskId = (createResult && createResult.retValues && createResult.retValues[0]) || null;
+    // Ensure taskId is an integer
+    if (newTaskId != null) {
+      newTaskId = parseIntSafe(newTaskId);
+    }
     showToast(t('taskCreated'), 'success');
     logActivity('task_created', newTaskId, title, '');
     if (newTaskId) {
@@ -9899,6 +10144,7 @@ async function createTask() {
     showToast('Error: ' + e.message, 'error');
   }
 }
+*/
 
 function getTaskUpdateDetails(task, record) {
   if (!task) return '';
@@ -10000,7 +10246,7 @@ async function updateTask(taskId) {
   var newRecurrence = recurrenceEl ? recurrenceEl.value : (task ? task.Recurrence : 'none');
 
   var projectEl = document.getElementById('task-project');
-  var projectId = projectEl && projectEl.value ? parseInt(projectEl.value) : 0;
+  var projectId = projectEl && projectEl.value ? parseIntSafe(projectEl.value) : 0;
   if (!projectId) { showToast(t('project') + ' ' + t('required'), 'error'); return; }
 
   var record = {};
@@ -10201,8 +10447,559 @@ async function useTemplate(tplId) {
 }
 
 // =============================================================================
-// WIDGET PERMISSIONS (centralized via Widget_Registry + Widget_Permissions)
+// PROJECT TEMPLATES (templates de projets — accès réservé au owner du document)
 // =============================================================================
+
+function getProjectTemplateTasks(tplId) {
+  return projectTemplateTasks
+    .filter(function(x) { return x.Template_Id === tplId; })
+    .sort(function(a, b) { return (a.Order || 0) - (b.Order || 0); });
+}
+
+function renderProjectTemplatesView() {
+  var container = document.getElementById('project-templates-list');
+  if (!container) return;
+  var searchEl = document.getElementById('project-template-search');
+  var search = (searchEl ? searchEl.value : '').toLowerCase();
+  var filtered = projectTemplates.filter(function(tpl) {
+    if (search && (tpl.Name + ' ' + tpl.Description).toLowerCase().indexOf(search) === -1) return false;
+    return true;
+  });
+
+  var html = '';
+  for (var i = 0; i < filtered.length; i++) {
+    var tpl = filtered[i];
+    var taskCount = getProjectTemplateTasks(tpl.id).length;
+    html += '<div class="template-card" style="cursor:pointer;" onclick="openProjectTemplateDetail(' + tpl.id + ')">';
+    html += '<div class="template-card-info">';
+    html += '<h4>' + sanitize(tpl.Name) + '</h4>';
+    html += '<div class="template-meta">';
+    html += '&#128203; ' + taskCount + ' ' + t('templateTaskCount');
+    if (tpl.Created_At) html += ' &bull; ' + (currentLang === 'fr' ? 'Créé le ' : 'Created ') + formatDate(tpl.Created_At) + (tpl.Created_By ? ' (' + sanitize(tpl.Created_By) + ')' : '');
+    if (tpl.Last_Modified_At) html += ' &bull; ' + (currentLang === 'fr' ? 'Modifié le ' : 'Updated ') + formatDate(tpl.Last_Modified_At) + (tpl.Last_Modified_By ? ' (' + sanitize(tpl.Last_Modified_By) + ')' : '');
+    html += '</div>';
+    if (tpl.Description) html += '<div style="font-size:12px;color:#64748b;margin-top:4px;">' + sanitize(tpl.Description) + '</div>';
+    html += '</div>';
+    html += '<div style="display:flex;gap:4px;" onclick="event.stopPropagation();">';
+    html += '<button class="btn btn-primary btn-sm" onclick="openCreateProjectFromTemplateModal(' + tpl.id + ')">' + t('createProjectFromTemplate') + '</button>';
+    if (isOwner) html += '<button class="btn-icon" onclick="openNewProjectTemplateModal(' + tpl.id + ')" title="' + t('editTemplate') + '">&#9999;&#65039;</button>';
+    if (isOwner) html += '<button class="btn-icon" onclick="deleteProjectTemplate(' + tpl.id + ')" title="' + t('delete') + '">&#128465;&#65039;</button>';
+    html += '</div>';
+    html += '</div>';
+  }
+
+  if (filtered.length === 0) {
+    html = '<div style="text-align:center;padding:40px;color:#94a3b8;">' + t('noProjectTemplates') + '</div>';
+  }
+
+  container.innerHTML = html;
+}
+
+function openProjectTemplateDetail(tplId) {
+  var tpl = projectTemplates.find(function(x) { return x.id === tplId; });
+  if (!tpl) return;
+  var tplTasks = getProjectTemplateTasks(tplId);
+
+  var html = '<div class="modal-overlay" onclick="closeModal(event)">';
+  html += '<div class="modal" onclick="event.stopPropagation()">';
+  html += '<div class="modal-header"><h3>&#128449;&#65039; ' + sanitize(tpl.Name) + '</h3><button class="modal-close" onclick="closeModalForce()">&#10005;</button></div>';
+  html += '<div class="modal-body">';
+  if (tpl.Description) html += '<p style="color:#64748b;font-size:13px;margin-top:0;">' + sanitize(tpl.Description) + '</p>';
+  html += '<h4 style="margin:12px 0 8px;">' + t('projectTemplateTasks') + ' (' + tplTasks.length + ')</h4>';
+  if (tplTasks.length === 0) {
+    html += '<div style="text-align:center;padding:16px;color:#94a3b8;font-size:13px;">' + t('noTemplateTasks') + '</div>';
+  } else {
+    html += '<div class="task-list-compact">';
+    for (var i = 0; i < tplTasks.length; i++) {
+      var tt = tplTasks[i];
+      html += '<div class="task-item-simple">';
+      html += '<span class="task-title-simple">' + sanitize(tt.Title) + '</span>';
+      html += '</div>';
+    }
+    html += '</div>';
+  }
+  html += '</div>';
+  html += '<div class="modal-footer">';
+  html += '<button class="btn btn-secondary" onclick="closeModalForce()">' + t('cancel') + '</button>';
+  if (isOwner) html += '<button class="btn btn-secondary" onclick="openNewProjectTemplateModal(' + tpl.id + ')">' + t('editTemplate') + '</button>';
+  html += '<button class="btn btn-primary" onclick="openCreateProjectFromTemplateModal(' + tpl.id + ')">' + t('createProjectFromTemplate') + '</button>';
+  html += '</div></div></div>';
+
+  document.getElementById('modal-container').innerHTML = html;
+}
+
+// --- Édition d'un template de projet (nom, description, tâches) ---
+
+var pttDraft = [];
+var pttDraftTplId = null;
+
+function pttSelectOptions(list, nameProp, selected) {
+  var html = '<option value="">--</option>';
+  for (var i = 0; i < list.length; i++) {
+    var v = list[i][nameProp];
+    if (!v) continue;
+    html += '<option value="' + sanitize(v) + '"' + (v === selected ? ' selected' : '') + '>' + sanitize(v) + '</option>';
+  }
+  return html;
+}
+
+function pttStatusOptions(selected) {
+  var _statuses = getKanbanStatuses();
+  var html = '';
+  for (var _si = 0; _si < _statuses.length; _si++) {
+    var _s = _statuses[_si];
+    var _sl = currentLang === 'fr' ? _s.label_fr : _s.label_en;
+    html += '<option value="' + _s.key + '"' + (_s.key === selected ? ' selected' : '') + '>' + _sl + '</option>';
+  }
+  return html;
+}
+
+function pttRecurrenceOptions(selected) {
+  var keys = ['none', 'daily', 'weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'];
+  var labels = { none: 'recurrenceNone', daily: 'recurrenceDaily', weekly: 'recurrenceWeekly', biweekly: 'recurrenceBiweekly', monthly: 'recurrenceMonthly', quarterly: 'recurrenceQuarterly', yearly: 'recurrenceYearly' };
+  return keys.map(function(k) {
+    return '<option value="' + k + '"' + (k === selected ? ' selected' : '') + '>' + t(labels[k]) + '</option>';
+  }).join('');
+}
+
+function pttDurationOptions(selected) {
+  var opts = [['', '--'], ['Journée', t('durationFull')], ['Matin', t('durationMorning')], ['Après-midi', t('durationAfternoon')]];
+  return opts.map(function(o) {
+    return '<option value="' + o[0] + '"' + (o[0] === selected ? ' selected' : '') + '>' + o[1] + '</option>';
+  }).join('');
+}
+
+function pttPriorityOptions(selected) {
+  var opts = [['medium', t('priorityMedium')], ['high', t('priorityHigh')], ['low', t('priorityLow')]];
+  return opts.map(function(o) {
+    return '<option value="' + o[0] + '"' + (o[0] === selected ? ' selected' : '') + '>' + o[1] + '</option>';
+  }).join('');
+}
+
+function openNewProjectTemplateModal(tplId) {
+  if (!isOwner) return;
+  var editing = tplId != null;
+  var tpl = editing ? projectTemplates.find(function(x) { return x.id === tplId; }) : null;
+  if (editing && !tpl) return;
+  pttDraftTplId = editing ? tplId : null;
+  pttDraft = editing ? getProjectTemplateTasks(tplId).map(function(x) {
+    return {
+      Title: x.Title || '', Description: x.Description || '', Status: x.Status || 'todo',
+      Priority: x.Priority || 'medium', Group_Name: x.Group_Name || '', Category: x.Category || '',
+      Tag: x.Tag || '', Recurrence: x.Recurrence || 'none',
+      Estimated_Hours: (x.Estimated_Hours != null ? x.Estimated_Hours : ''), Duration: x.Duration || ''
+    };
+  }) : [];
+
+  var html = '<div class="modal-overlay" onclick="closeModal(event)">';
+  html += '<div class="modal modal-cf" onclick="event.stopPropagation()">';
+  html += '<div class="modal-header"><h3>' + t(editing ? 'modalEditProjectTemplate' : 'modalNewProjectTemplate') + '</h3><button class="modal-close" onclick="closeModalForce()">&#10005;</button></div>';
+  html += '<div class="modal-body">';
+  html += '<div class="form-group"><label>' + t('templateName') + ' *</label><input type="text" id="ptpl-name" value="' + (editing ? sanitize(tpl.Name) : '') + '" /></div>';
+  html += '<div class="form-group"><label>' + t('fieldDescription') + '</label><textarea id="ptpl-desc">' + (editing ? sanitize(tpl.Description || '') : '') + '</textarea></div>';
+  html += '<h4 style="margin:12px 0 8px;">' + t('projectTemplateTasks') + '</h4>';
+  html += '<div id="ptt-rows"></div>';
+  html += '<button class="btn btn-secondary btn-sm" onclick="openPttTaskModal()">+ ' + t('addTemplateTask') + '</button>';
+  html += '<input type="hidden" id="ptt-current-index" value="-1" />';
+  html += '</div>';
+  html += '<div class="modal-footer">';
+  html += '<button class="btn btn-secondary" onclick="closeModalForce()">' + t('cancel') + '</button>';
+  html += '<button class="btn btn-primary" onclick="saveProjectTemplate()">' + t('save') + '</button>';
+  html += '</div></div></div>';
+
+  document.getElementById('modal-container').innerHTML = html;
+  renderPttRows();
+}
+
+function renderPttRows() {
+  var container = document.getElementById('ptt-rows');
+  if (!container) return;
+  var html = '';
+  if (pttDraft.length === 0) {
+    html = '<div style="text-align:center;padding:12px;color:#94a3b8;font-size:13px;">' + t('noTemplateTasks') + '</div>';
+  } else {
+    html += '<div class="task-list-compact">';
+    for (var i = 0; i < pttDraft.length; i++) {
+      var x = pttDraft[i];
+      html += '<div class="task-item-simple" draggable="true" ondragstart="pttTaskDragStart(event, ' + i + ')" ondragover="pttRowDragOver(event)" ondragleave="pttRowDragLeave(event)" ondrop="pttTaskRowDrop(event, ' + i + ')" onclick="openPttTaskModal(' + i + ')">';
+      html += '<span class="task-title-simple">' + (x.Title ? sanitize(x.Title) : '<em style="color:#94a3b8;">' + t('newTask') + '</em>') + '</span>';
+      html += '<button class="btn-icon" onclick="removePttRow(' + i + '); event.stopPropagation();" title="' + t('delete') + '" style="margin-left:8px;">&#128465;&#65039;</button>';
+      html += '</div>';
+    }
+    html += '</div>';
+  }
+  container.innerHTML = html;
+}
+
+// ===== Drag & Drop pour les tâches des templates projets =====
+// (Inspiré du système WBS existant)
+
+function pttTaskDragStart(e, idx) {
+  pttDrag = { type: 'task', idx: idx };
+  e.dataTransfer.effectAllowed = 'move';
+  try { e.dataTransfer.setData('text/plain', String(idx)); } catch (err) {}
+}
+
+function pttRowDragOver(e) {
+  if (!pttDrag) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  var item = e.currentTarget;
+  var rect = item.getBoundingClientRect();
+  var before = e.clientY < rect.top + rect.height / 2;
+  item.classList.add('ptt-drop-target');
+  item.classList.toggle('ptt-drop-before', before);
+  item.classList.toggle('ptt-drop-after', !before);
+}
+
+function pttRowDragLeave(e) {
+  var item = e.currentTarget;
+  item.classList.remove('ptt-drop-target', 'ptt-drop-before', 'ptt-drop-after');
+}
+
+function pttTaskRowDrop(e, targetIdx) {
+  if (!pttDrag) return;
+  e.preventDefault();
+  e.stopPropagation();
+  var item = e.currentTarget;
+  var before = item.classList.contains('ptt-drop-before');
+  pttRowDragLeave(e);
+  
+  if (pttDrag.type === 'task' && pttDrag.idx !== targetIdx) {
+    var from = pttDrag.idx;
+    var to = before ? targetIdx : targetIdx + 1;
+    var draggedItem = pttDraft[from];
+    pttDraft.splice(from, 1);
+    pttDraft.splice(to, 0, draggedItem);
+    renderPttRows();
+  }
+  pttDrag = null;
+}
+
+function openPttTaskModal(idx) {
+  if (idx === undefined) idx = -1;
+  // Sauvegarder l'état des champs du modal template
+  var nameEl = document.getElementById('ptpl-name');
+  var descEl = document.getElementById('ptpl-desc');
+  templateModalState.name = nameEl ? nameEl.value : '';
+  templateModalState.desc = descEl ? descEl.value : '';
+  pushModal();
+  var isNew = idx === -1;
+  var x = isNew ? { Title: '', Description: '', Status: 'todo', Priority: 'medium', Group_Name: '', Category: '', Tag: '', Recurrence: 'none', Estimated_Hours: '', Duration: '' } : pttDraft[idx];
+  
+  var html = '<div class="modal-overlay" onclick="closeCurrentModalOnly()">';
+  html += '<div class="modal" onclick="event.stopPropagation()">';
+  html += '<div class="modal-header"><h3>' + t(isNew ? 'newTask' : 'modalEditTask') + '</h3><button class="modal-close" onclick="closeCurrentModalOnly()">&#10005;</button></div>';
+  html += '<div class="modal-body">';
+  html += '<div class="form-group"><label>' + t('fieldTitle') + ' *</label><input type="text" id="ptt-modal-title" value="' + sanitize(x.Title) + '" /></div>';
+  html += '<div class="form-group"><label>' + t('fieldDescription') + '</label><textarea id="ptt-modal-desc" rows="3">' + sanitize(x.Description || '') + '</textarea></div>';
+  html += '<div class="form-row">';
+  html += '<div class="form-group"><label>' + t('fieldStatus') + '</label><select id="ptt-modal-status">' + pttStatusOptions(x.Status) + '</select></div>';
+  html += '<div class="form-group"><label>' + t('fieldPriority') + '</label><select id="ptt-modal-priority">' + pttPriorityOptions(x.Priority) + '</select></div>';
+  html += '</div>';
+  html += '<div class="form-row">';
+  html += '<div class="form-group"><label>' + t('fieldGroup') + '</label><select id="ptt-modal-group">' + pttSelectOptions(groups, 'Name', x.Group_Name) + '</select></div>';
+  html += '<div class="form-group"><label>' + t('fieldCategory') + '</label><select id="ptt-modal-category">' + pttSelectOptions(categories, 'Name', x.Category) + '</select></div>';
+  html += '<div class="form-group"><label>' + t('tag') + '</label><select id="ptt-modal-tag">' + pttSelectOptions(tags, 'Name', x.Tag) + '</select></div>';
+  html += '</div>';
+  html += '<div class="form-row">';
+  html += '<div class="form-group"><label>&#128337;&#65039; ' + t('recurrence') + '</label><select id="ptt-modal-recurrence">' + pttRecurrenceOptions(x.Recurrence) + '</select></div>';
+  html += '<div class="form-group"><label>' + t('fieldEstimatedTime') + '</label><input type="number" id="ptt-modal-hours" step="0.5" min="0" value="' + sanitize(x.Estimated_Hours) + '" /></div>';
+  html += '<div class="form-group"><label>' + (currentLang === 'fr' ? 'Durée' : 'Duration') + '</label><select id="ptt-modal-duration">' + pttDurationOptions(x.Duration) + '</select></div>';
+  html += '</div>';
+  html += '</div>';
+  html += '<div class="modal-footer">';
+  html += '<button class="btn btn-secondary" onclick="closeCurrentModalOnly()">' + t('cancel') + '</button>';
+  html += '<button class="btn btn-primary" onclick="savePttTaskModal(' + idx + ')">' + t('save') + '</button>';
+  html += '</div></div></div>';
+
+  document.getElementById('modal-container').innerHTML = html;
+  document.getElementById('ptt-modal-title').focus();
+}
+
+function savePttTaskModal(idx) {
+  var title = document.getElementById('ptt-modal-title').value.trim();
+  if (!title) { showToast(t('fieldTitle') + ' ' + t('required'), 'error'); return; }
+  
+  var task = {
+    Title: title,
+    Description: document.getElementById('ptt-modal-desc').value,
+    Status: document.getElementById('ptt-modal-status').value || 'todo',
+    Priority: document.getElementById('ptt-modal-priority').value || 'medium',
+    Group_Name: document.getElementById('ptt-modal-group').value || '',
+    Category: document.getElementById('ptt-modal-category').value || '',
+    Tag: document.getElementById('ptt-modal-tag').value || '',
+    Recurrence: document.getElementById('ptt-modal-recurrence').value || 'none',
+    Estimated_Hours: document.getElementById('ptt-modal-hours').value,
+    Duration: document.getElementById('ptt-modal-duration').value || ''
+  };
+  
+  if (idx === -1) {
+    pttDraft.push(task);
+  } else {
+    pttDraft[idx] = task;
+  }
+  popModal();
+  restoreTemplateModalState();
+  renderPttRows();
+}
+
+function addPttRow() {
+  openPttTaskModal();
+}
+
+function removePttRow(idx) {
+  pttDraft.splice(idx, 1);
+  renderPttRows();
+}
+
+async function saveProjectTemplate() {
+  if (!isOwner) return;
+  var nameEl = document.getElementById('ptpl-name');
+  var name = nameEl ? nameEl.value.trim() : '';
+  if (!name) { showToast(t('projectName') + ' ' + t('required'), 'error'); return; }
+  var rows = pttDraft.filter(function(x) {
+    return x.Title || x.Description || x.Group_Name || x.Category || x.Tag || x.Estimated_Hours || x.Duration;
+  });
+  for (var i = 0; i < rows.length; i++) {
+    if (!rows[i].Title) { showToast(t('fieldTitle') + ' ' + t('required'), 'error'); return; }
+  }
+  await refreshCurrentUserEmail();
+  var now = Math.floor(Date.now() / 1000);
+  var userName = getCurrentUserDisplayName();
+  var editing = pttDraftTplId != null;
+  var descEl = document.getElementById('ptpl-desc');
+  var desc = descEl ? descEl.value.trim() : '';
+
+  try {
+    var tplId;
+    if (editing) {
+      tplId = pttDraftTplId;
+      await grist.docApi.applyUserActions([
+        ['UpdateRecord', PROJECT_TEMPLATES_TABLE, tplId, normalizeRecord({
+          Name: name,
+          Description: desc,
+          Last_Modified_At: now,
+          Last_Modified_By: userName
+        })]
+      ]);
+      var existingTasks = getProjectTemplateTasks(tplId);
+      if (existingTasks.length) {
+        await grist.docApi.applyUserActions(
+          existingTasks.map(function(x) { return ['RemoveRecord', PROJECT_TEMPLATE_TASKS_TABLE, x.id]; })
+        );
+      }
+      showToast(t('projectTemplateUpdated'), 'success');
+    } else {
+      var createRes = await grist.docApi.applyUserActions([
+        ['AddRecord', PROJECT_TEMPLATES_TABLE, null, normalizeRecord({
+          Name: name,
+          Description: desc,
+          Created_At: now,
+          Created_By: userName,
+          Last_Modified_At: now,
+          Last_Modified_By: userName
+        })]
+      ]);
+      // Extract template ID - handle {id: X}, X, or [X] formats
+      if (createRes && createRes.retValues && createRes.retValues[0]) {
+        var rawId = createRes.retValues[0];
+        if (Array.isArray(rawId) && rawId.length > 0) {
+          tplId = rawId[0];
+        } else if (typeof rawId === 'object' && rawId.id !== undefined) {
+          tplId = rawId.id;
+        } else {
+          tplId = rawId;
+        }
+      }
+      showToast(t('projectTemplateCreated'), 'success');
+    }
+
+    if (tplId && rows.length) {
+      var actions = [];
+      for (var i = 0; i < rows.length; i++) {
+        var x = rows[i];
+        actions.push(['AddRecord', PROJECT_TEMPLATE_TASKS_TABLE, null, normalizeRecord({
+          Template_Id: tplId,
+          Title: normalizeValue(x.Title),
+          Description: normalizeValue(x.Description || ''),
+          Status: normalizeValue(x.Status || 'todo'),
+          Priority: normalizeValue(x.Priority || 'medium'),
+          Group_Name: normalizeValue(x.Group_Name || ''),
+          Category: normalizeValue(x.Category || ''),
+          Tag: normalizeValue(x.Tag || ''),
+          Recurrence: normalizeValue(x.Recurrence || 'none'),
+          Estimated_Hours: parseFloat(x.Estimated_Hours) || 0,
+          Duration: normalizeValue(x.Duration || ''),
+          Order: i + 1
+        })]);
+      }
+      await grist.docApi.applyUserActions(actions);
+    }
+
+    closeModalForce();
+    await loadAllData();
+    renderProjectTemplatesView();
+  } catch (e) {
+    console.error('Error saving project template:', e);
+    showToast('Error: ' + e.message, 'error');
+  }
+}
+
+async function deleteProjectTemplate(tplId) {
+  if (!isOwner) return;
+  var confirmed = await showConfirmModal(t('confirmDeleteProjectTemplate'), currentLang === 'fr' ? 'Supprimer le template de projet' : 'Delete project template');
+  if (!confirmed) return;
+  try {
+    var tplTasks = getProjectTemplateTasks(tplId);
+    if (tplTasks.length) {
+      await grist.docApi.applyUserActions(
+        tplTasks.map(function(x) { return ['RemoveRecord', PROJECT_TEMPLATE_TASKS_TABLE, x.id]; })
+      );
+    }
+    await grist.docApi.applyUserActions([['RemoveRecord', PROJECT_TEMPLATES_TABLE, tplId]]);
+    showToast(t('projectTemplateDeleted'), 'info');
+    await loadAllData();
+    renderProjectTemplatesView();
+  } catch (e) {
+    console.error('Error deleting project template:', e);
+    showToast('Error: ' + e.message, 'error');
+  }
+}
+
+// --- Création d'un projet à partir d'un template ---
+
+function pttUserOptionsHtml(selectedValue) {
+  var html = '<option value="">--</option>';
+  var sortedUsers = users.slice().sort(function(a, b) {
+    return (a.Name || a.Email || '').localeCompare(b.Name || b.Email || '');
+  });
+  sortedUsers.forEach(function(u) {
+    var val = u.Email || u.Name;
+    if (!val) return;
+    html += '<option value="' + sanitize(val) + '"' + (val === selectedValue ? ' selected' : '') + '>' + sanitize(u.Name || u.Email) + '</option>';
+  });
+  return html;
+}
+
+function pttManagerOptionsHtml(selectedValue) {
+  var html = '<option value="">--</option>';
+  projectManagers.forEach(function(pm) {
+    if (!pm.Name) return;
+    html += '<option value="' + sanitize(pm.Name) + '"' + (pm.Name === selectedValue ? ' selected' : '') + '>' + sanitize(pm.Name) + '</option>';
+  });
+  return html;
+}
+
+function openCreateProjectFromTemplateModal(tplId) {
+  if (!isOwner) return;
+  var tpl = projectTemplates.find(function(x) { return x.id === tplId; });
+  if (!tpl) return;
+
+  var html = '<div class="modal-overlay" onclick="closeModal(event)">';
+  html += '<div class="modal" onclick="event.stopPropagation()">';
+  html += '<div class="modal-header"><h3>&#128449;&#65039; ' + t('createProjectFromTemplate') + '</h3><button class="modal-close" onclick="closeModalForce()">&#10005;</button></div>';
+  html += '<div class="modal-body">';
+  html += '<div class="form-group"><label>' + t('projectName') + ' *</label><input type="text" id="cpft-name" value="' + sanitize(tpl.Name) + '" /></div>';
+  html += '<div class="form-row">';
+  html += '<div class="form-group"><label>' + t('projectLead') + '</label><select id="cpft-lead">' + pttUserOptionsHtml('') + '</select></div>';
+  html += '<div class="form-group"><label>' + t('projectManager') + '</label><select id="cpft-manager">' + pttManagerOptionsHtml('') + '</select></div>';
+  html += '</div>';
+  html += '<div style="font-size:12px;color:#64748b;">' + t('projectTemplateTasks') + ' : ' + getProjectTemplateTasks(tplId).length + ' ' + t('templateTaskCount') + '</div>';
+  html += '</div>';
+  html += '<div class="modal-footer">';
+  html += '<button class="btn btn-secondary" onclick="closeModalForce()">' + t('cancel') + '</button>';
+  html += '<button class="btn btn-primary" onclick="createProjectFromTemplate(' + tplId + ')">' + t('createProjectFromTemplate') + '</button>';
+  html += '</div></div></div>';
+
+  document.getElementById('modal-container').innerHTML = html;
+}
+
+async function createProjectFromTemplate(tplId) {
+  if (!isOwner) return;
+  var tpl = projectTemplates.find(function(x) { return x.id === tplId; });
+  if (!tpl) return;
+  await refreshCurrentUserEmail();
+  var nameEl = document.getElementById('cpft-name');
+  var name = nameEl ? nameEl.value.trim() : '';
+  if (!name) { showToast(t('projectName') + ' ' + t('required'), 'error'); return; }
+  var leadEl = document.getElementById('cpft-lead');
+  var lead = leadEl ? leadEl.value : '';
+  var managerEl = document.getElementById('cpft-manager');
+  var manager = managerEl ? managerEl.value : '';
+
+  var tplTasks = getProjectTemplateTasks(tplId);
+
+  try {
+    var projRecord = {};
+    setField(projRecord, 'projects', 'name', name);
+    setField(projRecord, 'projects', 'description', normalizeValue(tpl.Description || ''));
+    setField(projRecord, 'projects', 'color', '#6366f1');
+    setField(projRecord, 'projects', 'status', normalizeValue('active'));
+    setField(projRecord, 'projects', 'lead', normalizeValue(lead || ''));
+    setField(projRecord, 'projects', 'projectManager', normalizeValue(manager || ''));
+    if (PROJECTS_TABLE === DEFAULT_PROJECTS_TABLE) {
+      projRecord.CreatedBy = currentUserEmail || '';
+      projRecord.CreatedAt = new Date().toISOString();
+    }
+    projRecord = normalizeRecord(projRecord);
+    var projRes = await grist.docApi.applyUserActions([
+      ['AddRecord', PROJECTS_TABLE, null, projRecord]
+    ]);
+    // Extract project ID - handle {id: X}, X, or [X] formats
+    var newProjectId = null;
+    if (projRes && projRes.retValues && projRes.retValues[0]) {
+      var rawId = projRes.retValues[0];
+      if (Array.isArray(rawId) && rawId.length > 0) {
+        newProjectId = rawId[0];
+      } else if (typeof rawId === 'object' && rawId.id !== undefined) {
+        newProjectId = rawId.id;
+      } else {
+        newProjectId = rawId;
+      }
+    }
+    if (!newProjectId) throw new Error('Project id not returned');
+
+    if (tplTasks.length) {
+      var assignee = lead ? getUserDisplayName(lead) : '';
+      var actions2 = [];
+      for (var j = 0; j < tplTasks.length; j++) {
+        var x = tplTasks[j];
+        var r = {};
+        setField(r, 'tasks', 'title', normalizeValue(x.Title || ''));
+        setField(r, 'tasks', 'description', normalizeValue(x.Description || ''));
+        setField(r, 'tasks', 'status', normalizeValue(x.Status || 'todo'));
+        setField(r, 'tasks', 'priority', normalizeValue(x.Priority || 'medium'));
+        setField(r, 'tasks', 'group', normalizeValue(x.Group_Name || ''));
+        setField(r, 'tasks', 'category', normalizeValue(x.Category || ''));
+        setField(r, 'tasks', 'tag', normalizeValue(x.Tag || ''));
+        setField(r, 'tasks', 'recurrence', normalizeValue(x.Recurrence || 'none'));
+        setField(r, 'tasks', 'estimatedHours', parseFloat(x.Estimated_Hours) || 0);
+        setField(r, 'tasks', 'duration', normalizeValue(x.Duration || ''));
+        setField(r, 'tasks', 'assignee', assignee);
+        setField(r, 'tasks', 'startDate', null);
+        setField(r, 'tasks', 'dueDate', null);
+        setField(r, 'tasks', 'projectId', newProjectId);
+        r.Order = j + 1;
+        setTaskCreationAudit(r);
+        actions2.push(['AddRecord', TASKS_TABLE, null, normalizeRecord(r)]);
+      }
+      await grist.docApi.applyUserActions(actions2);
+    }
+
+    closeModalForce();
+    await loadAllData();
+    refreshAllViews();
+    switchTab('projectList');
+  } catch (e) {
+    console.error('Error creating project from template:', e);
+    showToast('Error: ' + e.message, 'error');
+  }
+}
+
+// =============================================================================
+// WIDGET PERMISSIONS (centralized via Widget_Registry + Widget_Permissions)
+// ============================================================================
 
 var WIDGET_ID = 'grist-project-manager';
 var WIDGET_NAME = 'Gestion de Projet';
@@ -10214,6 +11011,7 @@ var WIDGET_TABS = [
   { id: 'planning',  label_fr: 'Planning',     label_en: 'Planning' },
   { id: 'projectList', label_fr: 'Projets', label_en: 'Projects' },
   { id: 'templates', label_fr: 'Templates',    label_en: 'Templates',  ownerOnly: true },
+  { id: 'projectTemplates', label_fr: 'Templates projets', label_en: 'Project templates', ownerOnly: true },
   { id: 'stats',     label_fr: 'Stats',        label_en: 'Stats',      ownerOnly: true },
   { id: 'team',      label_fr: 'Équipe',       label_en: 'Team',       ownerOnly: true },
   { id: 'settings',  label_fr: 'Paramètres',   label_en: 'Settings',   ownerOnly: true }
@@ -10272,12 +11070,12 @@ async function loadWidgetPermissions() {
 function isTabAllowed(tabId) {
   if (userAllowedTabs.length > 0) return userAllowedTabs.indexOf(tabId) !== -1;
   if (isOwner) return true;
-  var ownerTabs = ['team', 'templates', 'stats', 'settings'];
+  var ownerTabs = ['team', 'templates', 'projectTemplates', 'stats', 'settings'];
   return ownerTabs.indexOf(tabId) === -1;
 }
 
 function applyOwnerRestrictions() {
-  var allTabs = ['calendar', 'kanban', 'table', 'gantt', 'planning', 'projectList', 'templates', 'stats', 'team', 'settings'];
+  var allTabs = ['calendar', 'kanban', 'table', 'gantt', 'planning', 'projectList', 'templates', 'projectTemplates', 'stats', 'team', 'settings'];
   allTabs.forEach(function(tab) {
     var el = document.querySelector('[data-tab="' + tab + '"]');
     if (el) el.style.display = isTabAllowed(tab) ? '' : 'none';
@@ -10850,7 +11648,7 @@ async function logActivity(action, taskId, taskTitle, details) {
       Timestamp: Math.floor(Date.now() / 1000),
       User_Email: currentUserEmail || 'unknown',
       Action: action,
-      Task_Id: taskId || 0,
+      Task_Id: parseIntSafe(taskId) || 0,
       Task_Title: taskTitle || '',
       Details: details || ''
     };
@@ -11337,6 +12135,8 @@ var PM_ACL_RULES = [
   { tableId: 'PM_Tags',            ownerPerms: '+CRUDS', editorPerms: '+R-CUD' },
   { tableId: 'PM_Config',          ownerPerms: '+CRUDS', editorPerms: '+R-CUD' },
   { tableId: 'PM_Templates',       ownerPerms: '+CRUDS', editorPerms: '+R-CUD' },
+  { tableId: 'PM_ProjectTemplates',     ownerPerms: '+CRUDS', editorPerms: '-----' },
+  { tableId: 'PM_ProjectTemplateTasks', ownerPerms: '+CRUDS', editorPerms: '-----' },
   { tableId: 'PM_Tasks',           ownerPerms: '+CRUDS', editorPerms: '+RCU-D' },
   { tableId: 'PM_Subtasks',        ownerPerms: '+CRUDS', editorPerms: '+RCU-D' },
   { tableId: 'PM_Comments',        ownerPerms: '+CRUDS', editorPerms: '+RCU-D' },
@@ -12642,7 +13442,7 @@ async function notifyConcernedUsers(taskId, emails, eventType, title) {
     : (currentLang === 'fr' ? 'Tâche modifiée : ' : 'Task updated: ') + title;
   var now = Math.floor(Date.now() / 1000);
   var actions = recipients.map(function(email) {
-    return ['AddRecord', NOTIFICATIONS_TABLE, null, { Task_Id: taskId, User_Email: email, Type: eventType, Message: msg, Is_Read: false, Created_At: now, Rule_Id: 'builtin' }];
+    return ['AddRecord', NOTIFICATIONS_TABLE, null, { Task_Id: parseIntSafe(taskId), User_Email: email, Type: eventType, Message: msg, Is_Read: false, Created_At: now, Rule_Id: 'builtin' }];
   });
   try { await grist.docApi.applyUserActions(actions); } catch (e) { console.error('[GristPM] notifyConcernedUsers', e); }
 }
