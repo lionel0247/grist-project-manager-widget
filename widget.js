@@ -2606,7 +2606,7 @@ async function loadAllData() {
         task.Category = taskData[categoryCol] ? taskData[categoryCol][i] : '';
         task.Tag = taskData[tagCol] ? taskData[tagCol][i] : '';
         task.Recurrence = taskData[recurrenceCol] ? taskData[recurrenceCol][i] : 'none';
-        task.Estimated_Hours = taskData[estimatedHoursCol] ? taskData[estimatedHoursCol][i] : 0;
+        task.Estimated_Hours = taskData[estimatedHoursCol] ? Number(taskData[estimatedHoursCol][i]) || 0 : 0;
         task.Created_At = taskData[createdAtCol] ? taskData[createdAtCol][i] : null;
         task.Created_By = taskData[createdByCol] ? taskData[createdByCol][i] : '';
         task.Last_Modified_By = taskData[lastModifiedByCol] ? taskData[lastModifiedByCol][i] : null;
@@ -2620,7 +2620,7 @@ async function loadAllData() {
         task.Informed = taskData.Informed ? taskData.Informed[i] || '' : '';
         task.Extension_Date = taskData.Extension_Date ? taskData.Extension_Date[i] : null;
         task.Auto_Extend = taskData.Auto_Extend ? !!taskData.Auto_Extend[i] : false;
-        task.Order = taskData.Order ? (taskData.Order[i] || 0) : 0;
+        task.Order = taskData.Order ? parseIntSafe(taskData.Order[i]) : 0;
 
         tasks.push(task);
       }
@@ -8008,7 +8008,7 @@ function openNewTaskModal(defaultStatus) {
   html += '<div></div>';
   html += '<div style="display:flex;gap:8px;">';
   html += '<button class="btn btn-secondary" onclick="closeModalForce()">' + t('cancel') + '</button>';
-  html += '<button class="btn btn-primary" onclick="createTask()">' + t('save') + '</button>';
+  html += '<button class="btn btn-primary" onclick="updateTask(' + task.id + ')">' + t('save') + '</button>';
   html += '</div></div>';
 
   html += '</div></div>'; // end modal + overlay
@@ -8040,8 +8040,8 @@ async function startNewTask(defaultStatus, dateStr, prefill) {
   if (prefill.group) setField(record, 'tasks', 'group', prefill.group);
   if (prefill.tag) setField(record, 'tasks', 'tag', prefill.tag);
   if (prefill.recurrence && prefill.recurrence !== 'none')   setField(record, 'tasks', 'recurrence', prefill.recurrence);
-  if (prefill.estimatedHours) setField(record, 'tasks', 'estimatedHours', prefill.estimatedHours);
-  if (taskProjectId) setField(record, 'tasks', 'projectId', taskProjectId);
+  if (prefill.estimatedHours) setField(record, 'tasks', 'estimatedHours', Number(prefill.estimatedHours) || 0);
+  setField(record, 'tasks', 'projectId', taskProjectId || null);
   setTaskCreationAudit(record);
 
   // WBS : nouvelle tâche en fin de liste de son projet
@@ -8113,8 +8113,8 @@ async function startNewTaskFast(defaultStatus, dateStr, prefill) {
   if (prefill.group) setField(record, 'tasks', 'group', prefill.group);
   if (prefill.tag) setField(record, 'tasks', 'tag', prefill.tag);
   if (prefill.recurrence && prefill.recurrence !== 'none') setField(record, 'tasks', 'recurrence', prefill.recurrence);
-  if (prefill.estimatedHours) setField(record, 'tasks', 'estimatedHours', prefill.estimatedHours);
-  if (taskProjectId) setField(record, 'tasks', 'projectId', taskProjectId);
+  if (prefill.estimatedHours) setField(record, 'tasks', 'estimatedHours', Number(prefill.estimatedHours) || 0);
+  setField(record, 'tasks', 'projectId', taskProjectId || null);
   setTaskCreationAudit(record);
 
   // WBS : nouvelle tâche en fin de liste de son projet
@@ -8130,6 +8130,8 @@ async function startNewTaskFast(defaultStatus, dateStr, prefill) {
   try {
     var res = await grist.docApi.applyUserActions([['AddRecord', TASKS_TABLE, null, record]]);
     var _newId = (res && res.retValues && res.retValues[0]) || null;
+    // Ensure IDs are integers
+    if (_newId != null) _newId = parseIntSafe(_newId);
     if (!stillOpen()) {
       // Modale fermée entre-temps : closeModalForce gère déjà la suppression
       // du brouillon (sans titre) ou updateTask enregistre (avec titre).
@@ -8137,6 +8139,8 @@ async function startNewTaskFast(defaultStatus, dateStr, prefill) {
       return _newId;
     }
     var newId = (res && res.retValues && res.retValues[0]) || null;
+    // Ensure newId is an integer
+    if (newId != null) newId = parseIntSafe(newId);
     tasks = tasks.filter(function(tk) { return tk.id !== tempId; });
     if (!newId) {
       if (draftTaskId === tempId) draftTaskId = null;
@@ -8149,8 +8153,11 @@ async function startNewTaskFast(defaultStatus, dateStr, prefill) {
     draftTaskId = newId;
     // Corriger en place les handlers qui référencent l'id temporaire, sans
     // re-rendre la modale (préserve la saisie en cours de l'utilisateur).
-    var saveBtn = document.querySelector('.modal-detail-top button.btn-primary[onclick*="updateTask"]');
-    if (saveBtn) saveBtn.setAttribute('onclick', 'updateTask(' + newId + ')');
+    // Mettre à jour tous les boutons updateTask pour utiliser le nouvel ID
+    var allSaveBtns = document.querySelectorAll('#modal-container button.btn-primary[onclick*="updateTask"]');
+    for (var i = 0; i < allSaveBtns.length; i++) {
+      allSaveBtns[i].setAttribute('onclick', 'updateTask(' + newId + ')');
+    }
     var tabBtns = document.querySelectorAll('#modal-container [onclick*="(' + tempId + ')"]');
     for (var bi = 0; bi < tabBtns.length; bi++) {
       tabBtns[bi].setAttribute('onclick', tabBtns[bi].getAttribute('onclick').replace(/\(' + tempId + '\)/g, '(' + newId + ')'));
@@ -10060,6 +10067,12 @@ async function setTaskModificationAudit(record, task, isDraft) {
   return true;
 }
 
+// =============================================================================
+// FONCTION OBSOLETE - Remplacée par updateTask()
+// Cette fonction n'est plus utilisée. Les deux boutons du modal de création
+// appellent maintenant updateTask(draftTaskId) pour une logique unifiée.
+// =============================================================================
+/*
 async function createTask() {
   await refreshCurrentUserEmail();
   var title = document.getElementById('task-title').value.trim();
@@ -10131,6 +10144,7 @@ async function createTask() {
     showToast('Error: ' + e.message, 'error');
   }
 }
+*/
 
 function getTaskUpdateDetails(task, record) {
   if (!task) return '';
