@@ -10695,16 +10695,19 @@ function openPttTaskModal(idx) {
   html += '<div class="form-group"><label>' + t('fieldDescription') + '</label><textarea id="ptt-modal-desc" rows="3">' + sanitize(x.Description || '') + '</textarea></div>';
   html += '<div class="form-row">';
   html += '<div class="form-group"><label>' + t('fieldStatus') + '</label><select id="ptt-modal-status">' + pttStatusOptions(x.Status) + '</select></div>';
-  html += '<div class="form-group"><label>' + t('fieldPriority') + '</label><select id="ptt-modal-priority">' + pttPriorityOptions(x.Priority) + '</select></div>';
-  html += '</div>';
-  html += '<div class="form-row">';
+  // Mis en commentaire pour réutilisation future du champ si besoin
+  // html += '<div class="form-group"><label>' + t('fieldPriority') + '</label><select id="ptt-modal-priority">' + pttPriorityOptions(x.Priority) + '</select></div>';
+  // html += '</div>';
+  //html += '<div class="form-row">';
   html += '<div class="form-group"><label>' + t('fieldGroup') + '</label><select id="ptt-modal-group">' + pttSelectOptions(groups, 'Name', x.Group_Name) + '</select></div>';
-  html += '<div class="form-group"><label>' + t('fieldCategory') + '</label><select id="ptt-modal-category">' + pttSelectOptions(categories, 'Name', x.Category) + '</select></div>';
-  html += '<div class="form-group"><label>' + t('tag') + '</label><select id="ptt-modal-tag">' + pttSelectOptions(tags, 'Name', x.Tag) + '</select></div>';
+  // Mis en commentaire pour réutilisation future du champ si besoin
+  // html += '<div class="form-group"><label>' + t('fieldCategory') + '</label><select id="ptt-modal-category">' + pttSelectOptions(categories, 'Name', x.Category) + '</select></div>';
+  // html += '<div class="form-group"><label>' + t('tag') + '</label><select id="ptt-modal-tag">' + pttSelectOptions(tags, 'Name', x.Tag) + '</select></div>';
   html += '</div>';
   html += '<div class="form-row">';
   html += '<div class="form-group"><label>&#128337;&#65039; ' + t('recurrence') + '</label><select id="ptt-modal-recurrence">' + pttRecurrenceOptions(x.Recurrence) + '</select></div>';
-  html += '<div class="form-group"><label>' + t('fieldEstimatedTime') + '</label><input type="number" id="ptt-modal-hours" step="0.5" min="0" value="' + sanitize(x.Estimated_Hours) + '" /></div>';
+  // Mis en commentaire pour réutilisation future du champ si besoin
+  // html += '<div class="form-group"><label>' + t('fieldEstimatedTime') + '</label><input type="number" id="ptt-modal-hours" step="0.5" min="0" value="' + sanitize(x.Estimated_Hours) + '" /></div>';
   html += '<div class="form-group"><label>' + (currentLang === 'fr' ? 'Durée' : 'Duration') + '</label><select id="ptt-modal-duration">' + pttDurationOptions(x.Duration) + '</select></div>';
   html += '</div>';
   html += '</div>';
@@ -10725,12 +10728,12 @@ function savePttTaskModal(idx) {
     Title: title,
     Description: document.getElementById('ptt-modal-desc').value,
     Status: document.getElementById('ptt-modal-status').value || 'todo',
-    Priority: document.getElementById('ptt-modal-priority').value || 'medium',
+    Priority: (document.getElementById('ptt-modal-priority') ? document.getElementById('ptt-modal-priority').value : undefined) || 'medium',
     Group_Name: document.getElementById('ptt-modal-group').value || '',
-    Category: document.getElementById('ptt-modal-category').value || '',
-    Tag: document.getElementById('ptt-modal-tag').value || '',
+    Category: (document.getElementById('ptt-modal-category') ? document.getElementById('ptt-modal-category').value : undefined) || '',
+    Tag: (document.getElementById('ptt-modal-tag') ? document.getElementById('ptt-modal-tag').value : undefined) || '',
     Recurrence: document.getElementById('ptt-modal-recurrence').value || 'none',
-    Estimated_Hours: document.getElementById('ptt-modal-hours').value,
+    Estimated_Hours: document.getElementById('ptt-modal-hours') ? (document.getElementById('ptt-modal-hours').value || 0) : 0,
     Duration: document.getElementById('ptt-modal-duration').value || ''
   };
   
