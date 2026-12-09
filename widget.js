@@ -186,6 +186,7 @@ var i18n = {
     projectManager: 'Chef de projet',
     projectDescription: 'Description',
     projectColor: 'Couleur',
+    groupColor: 'Couleur',
     projectStatus: 'Statut',
     addProject: 'Ajouter un projet',
     editProject: 'Modifier le projet',
@@ -558,6 +559,7 @@ var i18n = {
     projectManager: 'Project manager',
     projectDescription: 'Description',
     projectColor: 'Color',
+    groupColor: 'Color',
     projectStatus: 'Status',
     addProject: 'Add project',
     editProject: 'Edit project',
@@ -2027,9 +2029,23 @@ async function ensureTables() {
       await grist.docApi.applyUserActions([
         ['AddTable', GROUPS_TABLE, [
           { id: 'Name', type: 'Text' },
-          { id: 'Description', type: 'Text' }
+          { id: 'Description', type: 'Text' },
+          { id: 'Color', type: 'Text' }
         ]]
       ]);
+    } else {
+      // Add Color column to existing PM_Groups table if it doesn't exist
+      try {
+        var groupCols = Object.keys(await grist.docApi.fetchTable(GROUPS_TABLE));
+        if (groupCols.indexOf('Color') === -1) {
+          await grist.docApi.applyUserActions([
+            ['AddColumn', GROUPS_TABLE, 'Color', { type: 'Text' }]
+          ]);
+          console.log('[GristPM] Column Color added to PM_Groups');
+        }
+      } catch (e) {
+        console.log('[GristPM] Could not add Color column to PM_Groups:', e.message);
+      }
     }
 
     if (existingTables.indexOf(TEMPLATES_TABLE) === -1) {
@@ -2661,7 +2677,8 @@ async function loadAllData() {
         groups.push({
           id: groupData.id[i],
           Name: groupData.Name ? groupData.Name[i] : '',
-          Description: groupData.Description ? groupData.Description[i] : ''
+          Description: groupData.Description ? groupData.Description[i] : '',
+          Color: groupData.Color ? groupData.Color[i] : '#6366f1'
         });
       }
     }
@@ -6931,8 +6948,24 @@ function renderPlanningView() {
   planningAfterRender();
 }
 
+function findGroupByName(groupName) {
+  if (!groupName) return null;
+  return groups.find(function(g) {
+    return (g.Name || '').trim() === String(groupName).trim();
+  }) || null;
+}
+
 function getUserColor(user) {
-  // Return a consistent color for each user
+  // Find the user's group and return its color
+  var userObj = findUserByIdent(user);
+  if (userObj && userObj.Group_Name) {
+    var group = findGroupByName(userObj.Group_Name);
+    if (group && group.Color) {
+      return group.Color;
+    }
+  }
+  
+  // Fallback: Return a consistent color for each user
   var colors = ['#ef4444', '#f59e0b', '#fbbf24', '#10b981', '#3b82f6', '#6366f1', '#8b5cf6', '#ec4899', '#14b8a6', '#06b6d4'];
   var hash = 0;
   for (var i = 0; i < user.length; i++) {
@@ -7303,9 +7336,9 @@ function renderGroupsList() {
     var memberCount = users.filter(function(u) { return u.Group_Name === g.Name; }).length;
     var memberNames = users.filter(function(u) { return u.Group_Name === g.Name; }).map(function(u) { return u.Name || u.Email; });
 
-    html += '<div class="template-card">';
+    html += '<div class="template-card" style="border-left:4px solid ' + (g.Color || '#6366f1') + ';">';
     html += '<div class="template-card-info">';
-    html += '<h4>👥 ' + sanitize(g.Name) + '</h4>';
+    html += '<h4><span class="category-color-dot" style="background:' + (g.Color || '#6366f1') + ';margin-right:6px;"></span>👥 ' + sanitize(g.Name) + '</h4>';
     html += '<div class="template-meta">';
     html += memberCount + ' ' + t('members');
     if (g.Description) html += ' • ' + sanitize(g.Description);
@@ -7668,6 +7701,7 @@ function openEditGroupModal(groupId) {
   html += '<div class="modal-body">';
   html += '<div class="form-group"><label>' + t('fieldName') + '</label><input type="text" id="group-name" value="' + sanitize(group.Name) + '" /></div>';
   html += '<div class="form-group"><label>' + t('fieldDescription') + '</label><textarea id="group-desc">' + sanitize(group.Description || '') + '</textarea></div>';
+  html += '<div class="form-group"><label>' + t('groupColor') + '</label><input type="color" id="group-color" value="' + (group.Color || '#6366f1') + '" /></div>';
   html += '</div>';
   html += '<div class="modal-footer">';
   html += '<button class="btn btn-secondary" onclick="closeModalForce()">' + t('cancel') + '</button>';
@@ -7708,7 +7742,8 @@ async function updateGroup(groupId) {
     await grist.docApi.applyUserActions([
       ['UpdateRecord', GROUPS_TABLE, groupId, {
         Name: name,
-        Description: document.getElementById('group-desc').value.trim()
+        Description: document.getElementById('group-desc').value.trim(),
+        Color: document.getElementById('group-color').value
       }]
     ]);
     showToast(t('taskUpdated'), 'success');
@@ -7760,6 +7795,7 @@ function openNewGroupModal() {
   html += '<div class="modal-body">';
   html += '<div class="form-group"><label>' + t('fieldName') + '</label><input type="text" id="group-name" /></div>';
   html += '<div class="form-group"><label>' + t('fieldDescription') + '</label><textarea id="group-desc"></textarea></div>';
+  html += '<div class="form-group"><label>' + t('groupColor') + '</label><input type="color" id="group-color" value="#6366f1" /></div>';
   html += '</div>';
   html += '<div class="modal-footer">';
   html += '<button class="btn btn-secondary" onclick="closeModalForce()">' + t('cancel') + '</button>';
@@ -7798,7 +7834,8 @@ async function createGroup() {
 
   var record = {
     Name: name,
-    Description: document.getElementById('group-desc').value.trim()
+    Description: document.getElementById('group-desc').value.trim(),
+    Color: document.getElementById('group-color').value
   };
 
   try {
@@ -12138,8 +12175,8 @@ var PM_ACL_RULES = [
   { tableId: 'PM_Tags',            ownerPerms: '+CRUDS', editorPerms: '+R-CUD' },
   { tableId: 'PM_Config',          ownerPerms: '+CRUDS', editorPerms: '+R-CUD' },
   { tableId: 'PM_Templates',       ownerPerms: '+CRUDS', editorPerms: '+R-CUD' },
-  { tableId: 'PM_ProjectTemplates',     ownerPerms: '+CRUDS', editorPerms: '-----' },
-  { tableId: 'PM_ProjectTemplateTasks', ownerPerms: '+CRUDS', editorPerms: '-----' },
+  { tableId: 'PM_ProjectTemplates',     ownerPerms: '+CRUDS', editorPerms: '+R-CUD' },
+  { tableId: 'PM_ProjectTemplateTasks', ownerPerms: '+CRUDS', editorPerms: '+R-CUD' },
   { tableId: 'PM_Tasks',           ownerPerms: '+CRUDS', editorPerms: '+RCU-D' },
   { tableId: 'PM_Subtasks',        ownerPerms: '+CRUDS', editorPerms: '+RCU-D' },
   { tableId: 'PM_Comments',        ownerPerms: '+CRUDS', editorPerms: '+RCU-D' },
